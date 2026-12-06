@@ -22,12 +22,14 @@
 * Introduce `pki()` client to issue certificates via Vault PKI engine (#131)
 * Support separate connect and request timeouts (#153)
 * Support `VAULT_CLIENT_TIMEOUT` when building client `fromEnv()` (#153)
+* Retry connection errors, timeouts and status codes 412 or 429 with exponential backoff respecting `Retry-After` (#161)
 
 ### Fixes
 * Properly parse response class in DB credential helper (#138)
 * Properly handle `orphan = false` parameter in `token().create()` method (#140)
 * Use the connector's token for `token().lookup()` (#149)
 * Prevent NUllPointerException on null or empty error responses (#150)
+* Do not retry permanent 501 errors, reject negative number of retries (#161)
 * Fix encoding of user-provided path segments with spaces (#160)
 
 ### Removal
