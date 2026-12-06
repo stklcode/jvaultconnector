@@ -20,6 +20,7 @@ import com.github.tomakehurst.wiremock.client.WireMock;
 import com.github.tomakehurst.wiremock.junit5.WireMockRuntimeInfo;
 import com.github.tomakehurst.wiremock.junit5.WireMockTest;
 import com.github.tomakehurst.wiremock.matching.UrlPattern;
+import com.github.tomakehurst.wiremock.stubbing.Scenario;
 import de.stklcode.jvault.connector.exception.ConnectionException;
 import de.stklcode.jvault.connector.exception.InvalidResponseException;
 import de.stklcode.jvault.connector.exception.PermissionDeniedException;
@@ -271,14 +272,10 @@ class HTTPVaultConnectorTest {
 
         // Now simulate a failing request that succeeds on second try.
         try (var connector3 = HTTPVaultConnector.builder(wireMock.getHttpBaseUrl()).withNumberOfRetries(1).withTimeout(TIMEOUT).build()) {
-            stubFor(
-                WireMock.any(anyUrl())
-                    .willReturn(aResponse().withStatus(500))
-                    .willReturn(aResponse().withStatus(500))
-                    .willReturn(aResponse().withStatus(500))
-                    .willReturn(aResponse().withStatus(200).withBody("{}").withHeader("Content-Type", "application/json"))
-            );
+            resetAllRequests();
+            mockFailOnceThenSucceed();
             assertDoesNotThrow(() -> connector3.sys().getHealth(), "Request failed unexpectedly");
+            verify(2, anyRequestedFor(anyUrl()));
         }
     }
 
@@ -637,12 +634,10 @@ class HTTPVaultConnectorTest {
             assertSame(client, getRequestHelperPrivate(connector, "client"), "Client not reused");
 
             // Retry after 5xx error.
-            stubFor(
-                WireMock.any(anyUrl())
-                    .willReturn(aResponse().withStatus(500))
-                    .willReturn(aResponse().withStatus(200).withBody("{}").withHeader("Content-Type", "application/json"))
-            );
+            resetAllRequests();
+            mockFailOnceThenSucceed();
             assertDoesNotThrow(() -> connector.sys().sealStatus(), "Request with retry failed");
+            verify(2, anyRequestedFor(anyUrl()));
             assertSame(client, getRequestHelperPrivate(connector, "client"), "Client not reused on retry");
         }
     }
@@ -698,6 +693,16 @@ class HTTPVaultConnectorTest {
         } catch (NoSuchFieldException | IllegalAccessException e) {
             // Should not occur, to be taken care of in test code.
         }
+    }
+
+    /**
+     * Mock a 500 response for the first request and a 200 response for all subsequent requests.
+     */
+    private void mockFailOnceThenSucceed() {
+        stubFor(WireMock.any(anyUrl()).inScenario("retry").whenScenarioStateIs(Scenario.STARTED)
+            .willReturn(aResponse().withStatus(500)).willSetStateTo("ok"));
+        stubFor(WireMock.any(anyUrl()).inScenario("retry").whenScenarioStateIs("ok")
+            .willReturn(aResponse().withStatus(200).withBody("{}").withHeader("Content-Type", "application/json")));
     }
 
     private void mockHttpResponse(int status, String body, String contentType) {

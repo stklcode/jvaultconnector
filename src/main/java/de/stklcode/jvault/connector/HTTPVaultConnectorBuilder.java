@@ -329,7 +329,10 @@ public final class HTTPVaultConnectorBuilder {
         /* Read number of retries */
         if (System.getenv(ENV_VAULT_MAX_RETRIES) != null) {
             try {
-                withNumberOfRetries(Integer.parseInt(System.getenv(ENV_VAULT_MAX_RETRIES)));
+                int envRetries = Integer.parseInt(System.getenv(ENV_VAULT_MAX_RETRIES).trim());
+                if (envRetries >= 0) {
+                    withNumberOfRetries(envRetries);
+                }
             } catch (NumberFormatException ignored) {
                 /* Ignore malformed values. */
             }
@@ -359,21 +362,31 @@ public final class HTTPVaultConnectorBuilder {
     }
 
     /**
-     * Define the number of retries to attempt on 5xx errors.
+     * Define the number of retries to attempt on transient errors.
+     * <p>
+     * Retried are connection errors and timeouts as well as responses with status code 412, 429 and 5xx except 501.
+     * The connector waits between attempts with exponential backoff, or as requested by a {@code Retry-After}
+     * header, at most 5 seconds. As the timeout applies to each attempt, the total duration of a request can
+     * reach {@code (numberOfRetries + 1) * timeout} plus the waiting time.
      *
-     * @param numberOfRetries The number of retries to attempt on 5xx errors (default: 0)
+     * @param numberOfRetries The number of retries to attempt on transient errors (default: 0)
      * @return self
+     * @throws IllegalArgumentException if the number is negative
      * @since 0.6.0
+     * @since 2.0.0 Retry connection errors, 412 and 429 with backoff, reject negative numbers
      */
     public HTTPVaultConnectorBuilder withNumberOfRetries(final int numberOfRetries) {
+        if (numberOfRetries < 0) {
+            throw new IllegalArgumentException("Number of retries must not be negative");
+        }
         this.numberOfRetries = numberOfRetries;
         return this;
     }
 
     /**
-     * Get the number of retries to attempt on 5xx errors.
+     * Get the number of retries to attempt on transient errors.
      *
-     * @return The number of retries to attempt on 5xx errors (default: 0)
+     * @return The number of retries to attempt on transient errors (default: 0)
      */
     int getNumberOfRetries() {
         return this.numberOfRetries;
