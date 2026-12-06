@@ -11,6 +11,7 @@ import tools.jackson.databind.cfg.DateTimeFeature;
 import tools.jackson.databind.json.JsonMapper;
 
 import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLHandshakeException;
 import javax.net.ssl.TrustManagerFactory;
 import java.io.IOException;
 import java.net.URI;
@@ -49,11 +50,14 @@ import static java.nio.charset.StandardCharsets.UTF_8;
  */
 public final class RequestHelper implements AutoCloseable {
     private static final String HEADER_VAULT_TOKEN = "X-Vault-Token";
+    private static final String HEADER_RETRY_AFTER = "Retry-After";
+    private static final long RETRY_BASE_WAIT_MILLIS = 500;     // Wait before first retry.
+    private static final long RETRY_MAX_WAIT_MILLIS = 5000;     // Maximum wait between retries.
 
     private final String baseURL;                   // Base URL of Vault.
     private final Duration timeout;                 // Overall timeout per request attempt.
     private final Duration connectTimeout;          // Connect timeout.
-    private final int retries;                     // Number of retries on 5xx errors.
+    private final int retries;                      // Number of retries on transient errors.
     private final String tlsVersion;                // TLS version (#22).
     private final X509Certificate trustedCaCert;    // Trusted CA certificate.
     private final JsonMapper jsonMapper;
@@ -65,7 +69,7 @@ public final class RequestHelper implements AutoCloseable {
      * Constructor of the request helper.
      *
      * @param baseURL       The URL
-     * @param retries       Number of retries on 5xx errors
+     * @param retries       Number of retries on transient errors
      * @param timeout        Overall timeout per request attempt ({@code null} for no timeout)
      * @param connectTimeout Connect timeout ({@code null} to use the overall timeout)
      * @param tlsVersion     TLS Version.
@@ -368,42 +372,153 @@ public final class RequestHelper implements AutoCloseable {
 
     /**
      * Execute prepared HTTP request and return result.
+     * <p>
+     * Transient errors are retried up to the configured number of times, waiting with exponential backoff
+     * between attempts (500 ms, 1 s, 2 s, ..., at most 5 s). A {@code Retry-After} header of the response takes
+     * precedence, but is limited to the maximum wait time as well. Retryable are
+     * <ul>
+     *     <li>connection errors and timeouts (except TLS handshake errors and interruption),</li>
+     *     <li>status codes 412 (consistency, Vault Enterprise), 429 (rate limit) and 5xx except 501.</li>
+     * </ul>
      *
      * @param requestBuilder Prepared request.
      * @param retries        Number of retries.
      * @return HTTP response
      * @throws VaultConnectorException on connection error
+     * @since 2.0.0 Retry connection errors, 412 and 429 with backoff between attempts, do not retry 501
      */
     private String request(final HttpRequest.Builder requestBuilder, final int retries) throws VaultConnectorException {
         // Set JSON Header.
         requestBuilder.setHeader("accept", "application/json");
+        HttpRequest request = requestBuilder.build();
 
-        // Execute request.
-        HttpResponse<String> response = send(client(), requestBuilder.build());
+        for (int attempt = 0; attempt < retries; attempt++) {
+            // Not inside the try-block, a closed helper or TLS initialization error is never retried.
+            HttpClient httpClient = client();
 
-        /* Check if response is valid */
-        if (response == null) {
-            throw new InvalidResponseException("Response unavailable");
+            HttpResponse<String> response = null;
+            try {
+                response = send(httpClient, request);
+            } catch (ConnectionException e) {
+                if (!isRetryable(e)) {
+                    throw e;
+                }
+            }
+
+            if (response != null && !isRetryable(response.statusCode())) {
+                return handleResponse(response);
+            }
+
+            pause(attempt, response);
         }
 
-        switch (response.statusCode()) {
-            case 200:
-                return Objects.requireNonNullElse(response.body(), "");
-            case 204:
-                return "";
-            case 403:
-                throw new PermissionDeniedException();
-            default:
-                if (response.statusCode() >= 500 && response.statusCode() < 600 && retries > 0) {
-                    // Retry on 5xx errors.
-                    return request(requestBuilder, retries - 1);
-                } else {
-                    // Fail on different error code and/or no retries left.
-                    handleError(response);
+        // Last attempt, errors are not retried.
+        return handleResponse(send(client(), request));
+    }
 
-                    // Throw exception without details, if response entity is empty.
-                    throw new InvalidResponseException(Error.RESPONSE_CODE, response.statusCode());
-                }
+    /**
+     * Evaluate the final response of a request.
+     *
+     * @param response HTTP response.
+     * @return Response body ({@code ""} for 204)
+     * @throws VaultConnectorException if the response indicates an error
+     * @since 2.0.0 Extracted from {@link #request(HttpRequest.Builder, int)}
+     */
+    private String handleResponse(final HttpResponse<String> response) throws VaultConnectorException {
+        return switch (response.statusCode()) {
+            case 200 -> Objects.requireNonNullElse(response.body(), "");
+            case 204 -> "";
+            case 403 -> throw new PermissionDeniedException();
+            default -> throw handleError(response);
+        };
+    }
+
+    /**
+     * Check if the given status code indicates a transient error worth retrying.
+     *
+     * @param statusCode HTTP status code.
+     * @return {@code true} for 412, 429 and 5xx except 501
+     * @since 2.0.0
+     */
+    private static boolean isRetryable(final int statusCode) {
+        return statusCode == 412 || statusCode == 429 || (statusCode >= 500 && statusCode < 600 && statusCode != 501);
+    }
+
+    /**
+     * Check if the given connection error is worth retrying.
+     * Interruption and TLS handshake errors (e.g. untrusted certificate) are not.
+     *
+     * @param e Connection exception.
+     * @return {@code true} if the request should be retried
+     * @since 2.0.0
+     */
+    private static boolean isRetryable(final ConnectionException e) {
+        if (Thread.currentThread().isInterrupted()) {
+            return false;
+        }
+
+        for (Throwable cause = e.getCause(); cause != null; cause = cause.getCause()) {
+            if (cause instanceof InterruptedException || cause instanceof SSLHandshakeException) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * Wait before the next retry.
+     *
+     * @param attempt  Number of the failed attempt, starting at 0.
+     * @param response Response of the failed attempt ({@code null} on connection errors).
+     * @throws ConnectionException if the thread is interrupted while waiting
+     * @since 2.0.0
+     */
+    private static void pause(final int attempt, final HttpResponse<String> response) throws ConnectionException {
+        String retryAfter = response == null ? null : response.headers().firstValue(HEADER_RETRY_AFTER).orElse(null);
+
+        try {
+            Thread.sleep(retryWait(attempt, retryAfter));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new ConnectionException(Error.CONNECTION, e);
+        }
+    }
+
+    /**
+     * Calculate the wait time before the next retry.
+     * <p>
+     * Uses exponential backoff, i.e. 500 ms doubled with each attempt, limited to 5 s.
+     * A {@code Retry-After} header (in seconds) takes precedence, limited to 5 s as well.
+     *
+     * @param attempt    Number of the failed attempt, starting at 0.
+     * @param retryAfter Value of the {@code Retry-After} header ({@code null} if not present).
+     * @return Wait time in milliseconds
+     * @since 2.0.0
+     */
+    static long retryWait(final int attempt, final String retryAfter) {
+        Long retryAfterMillis = retryAfter == null ? null : parseRetryAfter(retryAfter);
+        if (retryAfterMillis != null) {
+            return Math.min(retryAfterMillis, RETRY_MAX_WAIT_MILLIS);
+        }
+
+        // Limit shift to prevent overflow, the result is capped anyway.
+        return Math.min(RETRY_BASE_WAIT_MILLIS << Math.min(attempt, 16), RETRY_MAX_WAIT_MILLIS);
+    }
+
+    /**
+     * Parse a {@code Retry-After} header value. Only the delay-seconds format is supported.
+     *
+     * @param value Header value.
+     * @return Delay in milliseconds or {@code null}, if the value is not a non-negative number of seconds
+     * @since 2.0.0
+     */
+    private static Long parseRetryAfter(final String value) {
+        try {
+            long seconds = Long.parseLong(value.trim());
+            return seconds >= 0 ? TimeUnit.SECONDS.toMillis(seconds) : null;
+        } catch (NumberFormatException e) {
+            return null;
         }
     }
 
@@ -537,12 +652,13 @@ public final class RequestHelper implements AutoCloseable {
      * Handle unsuccessful response. Throw detailed exception if possible.
      *
      * @param response The raw HTTP response (assuming status code 5xx)
-     * @throws VaultConnectorException Expected exception with details to throw
+     * @return VaultConnectorException Expected exception with details to throw
      */
-    private void handleError(final HttpResponse<String> response) throws VaultConnectorException {
+    private VaultConnectorException handleError(final HttpResponse<String> response) {
         var body = response.body();
         if (body == null || body.isBlank()) {
-            return;
+            // Throw exception without details, if response entity is empty.
+            return new InvalidResponseException(Error.RESPONSE_CODE, response.statusCode());
         }
 
         ErrorResponse er = null;
@@ -552,10 +668,12 @@ public final class RequestHelper implements AutoCloseable {
             // Unparsable error body, fall back to generic exception.
         }
 
-        /* Check for "permission denied" response */
+        // Check for "permission denied" response.
         if (er != null && er.errors() != null && !er.errors().isEmpty() && er.errors().get(0).equals("permission denied")) {
-            throw new PermissionDeniedException();
+            return new PermissionDeniedException();
         }
-        throw new InvalidResponseException(Error.RESPONSE_CODE, response.statusCode(), String.valueOf(er));
+
+        // Throw exception without details.
+        return new InvalidResponseException(Error.RESPONSE_CODE, response.statusCode(), String.valueOf(er));
     }
 }
