@@ -54,7 +54,7 @@ class HTTPVaultConnectorKV2IT extends HTTPVaultConnectorITBase {
 
         // Try to read accessible path with known value.
         SecretResponse res = assertDoesNotThrow(
-            () -> connector.kv2().readData(MOUNT_KV2, SECRET2_KEY),
+            () -> connector.kv2(MOUNT_KV2).readData(SECRET2_KEY),
             "Valid secret path could not be read"
         );
         assertNotNull(res.metadata(), "Metadata not populated for KV v2 secret");
@@ -63,7 +63,7 @@ class HTTPVaultConnectorKV2IT extends HTTPVaultConnectorITBase {
 
         // Try to read different version of same secret.
         res = assertDoesNotThrow(
-            () -> connector.kv2().readVersion(MOUNT_KV2, SECRET2_KEY, 1),
+            () -> connector.kv2(MOUNT_KV2).readVersion(SECRET2_KEY, 1),
             "Valid secret version could not be read"
         );
         assertEquals(1, res.metadata().version(), "Unexpected secret version");
@@ -82,7 +82,7 @@ class HTTPVaultConnectorKV2IT extends HTTPVaultConnectorITBase {
 
         // First get the current version of the secret.
         MetadataResponse res = assertDoesNotThrow(
-            () -> connector.kv2().readMetadata(MOUNT_KV2, SECRET2_KEY),
+            () -> connector.kv2(MOUNT_KV2).readMetadata(SECRET2_KEY),
             "Reading secret metadata failed"
         );
         int currentVersion = res.metadata().currentVersion();
@@ -91,7 +91,7 @@ class HTTPVaultConnectorKV2IT extends HTTPVaultConnectorITBase {
         Map<String, Object> data = new HashMap<>();
         data.put("value", SECRET2_VALUE3);
         SecretVersionResponse res2 = assertDoesNotThrow(
-            () -> connector.kv2().writeData(MOUNT_KV2, SECRET2_KEY, data),
+            () -> connector.kv2(MOUNT_KV2).writeData(SECRET2_KEY, data),
             "Writing secret to KV v2 store failed"
         );
         assertEquals(currentVersion + 1, res2.metadata().version(), "Version not updated after writing secret");
@@ -99,7 +99,7 @@ class HTTPVaultConnectorKV2IT extends HTTPVaultConnectorITBase {
 
         // Verify the content.
         SecretResponse res3 = assertDoesNotThrow(
-            () -> connector.kv2().readData(MOUNT_KV2, SECRET2_KEY),
+            () -> connector.kv2(MOUNT_KV2).readData(SECRET2_KEY),
             "Reading secret from KV v2 store failed"
         );
         assertEquals(SECRET2_VALUE3, res3.get("value"), "Data not updated correctly");
@@ -108,13 +108,13 @@ class HTTPVaultConnectorKV2IT extends HTTPVaultConnectorITBase {
         Map<String, Object> data4 = singletonMap("value", SECRET2_VALUE4);
         assertThrows(
             InvalidResponseException.class,
-            () -> connector.kv2().writeData(MOUNT_KV2, SECRET2_KEY, data4, currentVersion2 - 1),
+            () -> connector.kv2(MOUNT_KV2).writeData(SECRET2_KEY, data4, currentVersion2 - 1),
             "Writing secret to KV v2 with invalid CAS value succeeded"
         );
 
         // And finally with a correct CAS value.
         Map<String, Object> data5 = singletonMap("value", SECRET2_VALUE4);
-        assertDoesNotThrow(() -> connector.kv2().writeData(MOUNT_KV2, SECRET2_KEY, data5, currentVersion2));
+        assertDoesNotThrow(() -> connector.kv2(MOUNT_KV2).writeData(SECRET2_KEY, data5, currentVersion2));
     }
 
     /**
@@ -129,7 +129,7 @@ class HTTPVaultConnectorKV2IT extends HTTPVaultConnectorITBase {
 
         // Read current metadata first.
         MetadataResponse res = assertDoesNotThrow(
-            () -> connector.kv2().readMetadata(MOUNT_KV2, SECRET2_KEY),
+            () -> connector.kv2(MOUNT_KV2).readMetadata(SECRET2_KEY),
             "Reading secret metadata failed"
         );
         Integer maxVersions = res.metadata().maxVersions();
@@ -137,13 +137,13 @@ class HTTPVaultConnectorKV2IT extends HTTPVaultConnectorITBase {
 
         // Now update the metadata.
         assertDoesNotThrow(
-            () -> connector.kv2().updateMetadata(MOUNT_KV2, SECRET2_KEY, maxVersions + 1, true),
+            () -> connector.kv2(MOUNT_KV2).updateMetadata(SECRET2_KEY, maxVersions + 1, true),
             "Updating secret metadata failed"
         );
 
         // And verify the result.
         res = assertDoesNotThrow(
-            () -> connector.kv2().readMetadata(MOUNT_KV2, SECRET2_KEY),
+            () -> connector.kv2(MOUNT_KV2).readMetadata(SECRET2_KEY),
             "Reading secret metadata failed"
         );
         assertEquals(maxVersions + 1, res.metadata().maxVersions(), "Unexpected maximum number of versions");
@@ -161,7 +161,7 @@ class HTTPVaultConnectorKV2IT extends HTTPVaultConnectorITBase {
 
         // Try to read accessible path with known value.
         MetadataResponse res = assertDoesNotThrow(
-            () -> connector.kv2().readMetadata(MOUNT_KV2, SECRET2_KEY),
+            () -> connector.kv2(MOUNT_KV2).readMetadata(SECRET2_KEY),
             "Valid secret path could not be read"
         );
         assertNotNull(res.metadata(), "Metadata not populated for KV v2 secret");
@@ -184,21 +184,21 @@ class HTTPVaultConnectorKV2IT extends HTTPVaultConnectorITBase {
 
         // Try to delete non-existing versions.
         assertDoesNotThrow(
-            () -> connector.kv2().deleteVersions(MOUNT_KV2, SECRET2_KEY, 5, 42),
+            () -> connector.kv2(MOUNT_KV2).deleteVersions(SECRET2_KEY, 5, 42),
             "Revealed non-existence of secret versions"
         );
         assertDoesNotThrow(
-            () -> connector.kv2().readMetadata(MOUNT_KV2, SECRET2_KEY),
+            () -> connector.kv2(MOUNT_KV2).readMetadata(SECRET2_KEY),
             "Revealed non-existence of secret versions"
         );
 
         // Now delete existing version and verify.
         assertDoesNotThrow(
-            () -> connector.kv2().deleteVersions(MOUNT_KV2, SECRET2_KEY, 1),
+            () -> connector.kv2(MOUNT_KV2).deleteVersions(SECRET2_KEY, 1),
             "Deleting existing version failed"
         );
         MetadataResponse meta = assertDoesNotThrow(
-            () -> connector.kv2().readMetadata(MOUNT_KV2, SECRET2_KEY),
+            () -> connector.kv2(MOUNT_KV2).readMetadata(SECRET2_KEY),
             "Reading deleted secret metadata failed"
         );
         assertNotNull(
@@ -208,11 +208,11 @@ class HTTPVaultConnectorKV2IT extends HTTPVaultConnectorITBase {
 
         // Undelete the just deleted version.
         assertDoesNotThrow(
-            () -> connector.kv2().undeleteVersions(MOUNT_KV2, SECRET2_KEY, 1),
+            () -> connector.kv2(MOUNT_KV2).undeleteVersions(SECRET2_KEY, 1),
             "Undeleting existing version failed"
         );
         meta = assertDoesNotThrow(
-            () -> connector.kv2().readMetadata(MOUNT_KV2, SECRET2_KEY),
+            () -> connector.kv2(MOUNT_KV2).readMetadata(SECRET2_KEY),
             "Reading deleted secret metadata failed"
         );
         assertNull(
@@ -222,11 +222,11 @@ class HTTPVaultConnectorKV2IT extends HTTPVaultConnectorITBase {
 
         // Now destroy it.
         assertDoesNotThrow(
-            () -> connector.kv2().destroyVersions(MOUNT_KV2, SECRET2_KEY, 1),
+            () -> connector.kv2(MOUNT_KV2).destroyVersions(SECRET2_KEY, 1),
             "Destroying existing version failed"
         );
         meta = assertDoesNotThrow(
-            () -> connector.kv2().readMetadata(MOUNT_KV2, SECRET2_KEY),
+            () -> connector.kv2(MOUNT_KV2).readMetadata(SECRET2_KEY),
             "Reading destroyed secret metadata failed"
         );
         assertTrue(
@@ -236,11 +236,11 @@ class HTTPVaultConnectorKV2IT extends HTTPVaultConnectorITBase {
 
         // Delete latest version.
         assertDoesNotThrow(
-            () -> connector.kv2().deleteLatestVersion(MOUNT_KV2, SECRET2_KEY),
+            () -> connector.kv2(MOUNT_KV2).deleteLatestVersion(SECRET2_KEY),
             "Deleting latest version failed"
         );
         meta = assertDoesNotThrow(
-            () -> connector.kv2().readMetadata(MOUNT_KV2, SECRET2_KEY),
+            () -> connector.kv2(MOUNT_KV2).readMetadata(SECRET2_KEY),
             "Reading deleted secret metadata failed"
         );
         assertNotNull(
@@ -250,12 +250,12 @@ class HTTPVaultConnectorKV2IT extends HTTPVaultConnectorITBase {
 
         // Delete all versions.
         assertDoesNotThrow(
-            () -> connector.kv2().deleteAllVersions(MOUNT_KV2, SECRET2_KEY),
+            () -> connector.kv2(MOUNT_KV2).deleteAllVersions(SECRET2_KEY),
             "Deleting latest version failed"
         );
         assertThrows(
             InvalidResponseException.class,
-            () -> connector.kv2().readMetadata(MOUNT_KV2, SECRET2_KEY),
+            () -> connector.kv2(MOUNT_KV2).readMetadata(SECRET2_KEY),
             "Reading metadata of deleted secret should not succeed"
         );
     }

@@ -9,6 +9,9 @@
 * `VaultConnector` no longer extends `Serializable` (#157)
 
   Mark connector fields `transient` and recreate the connector after deserialization.
+* KV v2 mount point is passed once to `kv2(mount)` instead of each method call
+
+  Replace `kv2().readData("secret", "my/key")` by `kv2("secret").readData("my/key")`.
 
 ### Improvements
 * Split client interface to group feature sets together (#113)
@@ -23,6 +26,8 @@
 * Support separate connect and request timeouts (#153)
 * Support `VAULT_CLIENT_TIMEOUT` when building client `fromEnv()` (#153)
 * Retry connection errors, timeouts and status codes 412 or 429 with exponential backoff respecting `Retry-After` (#161)
+* Support custom mount points for transit, PKI and AppRole via `transit(mount)`, `pki(mount)`, `appRole(mount)`  and
+  `authAppRole(mount, roleID, secretID)`, the no-argument variants use the default mount points (#163)
 
 ### Fixes
 * Properly parse response class in DB credential helper (#138)

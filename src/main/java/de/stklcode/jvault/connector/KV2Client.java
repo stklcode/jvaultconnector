@@ -26,6 +26,9 @@ import java.util.Map;
 /**
  * KV v2 client interface.
  * Provides methods to interact with Vault's KV v2 API.
+ * <p>
+ * A client instance is bound to one KV v2 mount point, see {@link VaultConnector#kv2(String)}.
+ * Keys may consist of multiple segments, e.g. {@code path/to/secret}.
  *
  * @since 2.0.0 extracted from {@link VaultConnector}
  */
@@ -37,14 +40,14 @@ public interface KV2Client {
      * Path {@code <mount>/data/<key>} is read here.
      * Only available for KV v2 secrets.
      *
-     * @param mount Secret store mount point (without leading or trailing slash).
      * @param key   Secret identifier
      * @return Secret response
      * @throws VaultConnectorException on error
      * @since 0.8
+     * @since 2.0.0 {@code mount} parameter moved to {@link VaultConnector#kv2(String)}
      */
-    default SecretResponse readData(final String mount, final String key) throws VaultConnectorException {
-        return readVersion(mount, key, null);
+    default SecretResponse readData(final String key) throws VaultConnectorException {
+        return readVersion(key, null);
     }
 
     /**
@@ -53,17 +56,16 @@ public interface KV2Client {
      * Path {@code <mount>/data/<key>} is written here.
      * Only available for KV v2 secrets.
      *
-     * @param mount Secret store mount point (without leading or trailing slash).
      * @param key   Secret identifier
      * @param data  Secret content. Value must be be JSON serializable.
      * @return Metadata for the created/updated secret.
      * @throws VaultConnectorException on error
      * @since 0.8
+     * @since 2.0.0 {@code mount} parameter moved to {@link VaultConnector#kv2(String)}
      */
-    default SecretVersionResponse writeData(final String mount,
-                                            final String key,
+    default SecretVersionResponse writeData(final String key,
                                             final Map<String, Object> data) throws VaultConnectorException {
-        return writeData(mount, key, data, null);
+        return writeData(key, data, null);
     }
 
     /**
@@ -72,16 +74,15 @@ public interface KV2Client {
      * Path {@code <mount>/data/<key>} is written here.
      * Only available for KV v2 secrets.
      *
-     * @param mount Secret store mount point (without leading or trailing slash).
      * @param key   Secret identifier
      * @param data  Secret content. Value must be be JSON serializable.
      * @param cas   Use Check-And-Set operation, i.e. only allow writing if current version matches this value.
      * @return Metadata for the created/updated secret.
      * @throws VaultConnectorException on error
      * @since 0.8
+     * @since 2.0.0 {@code mount} parameter moved to {@link VaultConnector#kv2(String)}
      */
-    SecretVersionResponse writeData(final String mount,
-                                    final String key,
+    SecretVersionResponse writeData(final String key,
                                     final Map<String, Object> data,
                                     final Integer cas) throws VaultConnectorException;
 
@@ -91,14 +92,14 @@ public interface KV2Client {
      * Path {@code <mount>/data/<key>} is read here.
      * Only available for KV v2 secrets.
      *
-     * @param mount   Secret store mount point (without leading or trailing slash).
      * @param key     Secret identifier
      * @param version Version to read. If {@code null} or zero, the latest version will be returned.
      * @return Secret response.
      * @throws VaultConnectorException on error
      * @since 0.8
+     * @since 2.0.0 {@code mount} parameter moved to {@link VaultConnector#kv2(String)}
      */
-    SecretResponse readVersion(final String mount, final String key, final Integer version)
+    SecretResponse readVersion(final String key, final Integer version)
         throws VaultConnectorException;
 
     /**
@@ -107,13 +108,13 @@ public interface KV2Client {
      * Path {@code <mount>/metadata/<key>} is read here.
      * Only available for KV v2 secrets.
      *
-     * @param mount Secret store mount point (without leading or trailing slash).
      * @param key   Secret identifier
      * @return Metadata response
      * @throws VaultConnectorException on error
      * @since 0.8
+     * @since 2.0.0 {@code mount} parameter moved to {@link VaultConnector#kv2(String)}
      */
-    MetadataResponse readMetadata(final String mount, final String key) throws VaultConnectorException;
+    MetadataResponse readMetadata(final String key) throws VaultConnectorException;
 
     /**
      * Update secret metadata.
@@ -121,15 +122,14 @@ public interface KV2Client {
      * Path {@code <mount>/metadata/<key>} is written here.
      * Only available for KV v2 secrets.
      *
-     * @param mount       Secret store mount point (without leading or trailing slash).
      * @param key         Secret identifier
      * @param maxVersions Maximum number of versions (fallback to backend default if {@code null})
      * @param casRequired Specify if Check-And-Set is required for this secret.
      * @throws VaultConnectorException on error
      * @since 0.8
+     * @since 2.0.0 {@code mount} parameter moved to {@link VaultConnector#kv2(String)}
      */
-    void updateMetadata(final String mount,
-                        final String key,
+    void updateMetadata(final String key,
                         final Integer maxVersions,
                         final boolean casRequired) throws VaultConnectorException;
 
@@ -138,63 +138,63 @@ public interface KV2Client {
      * <br>
      * Only available for KV v2 stores.
      *
-     * @param mount Secret store mount point (without leading or trailing slash).
      * @param key   Secret path.
      * @throws VaultConnectorException on error
      * @since 0.8
+     * @since 2.0.0 {@code mount} parameter moved to {@link VaultConnector#kv2(String)}
      */
-    void deleteLatestVersion(final String mount, final String key) throws VaultConnectorException;
+    void deleteLatestVersion(final String key) throws VaultConnectorException;
 
     /**
-     * Delete latest version of a secret from Vault.
+     * Delete all versions and metadata of a secret from Vault.
      * <br>
-     * Prefix {@code secret/} is automatically added to path.
+     * Path {@code <mount>/metadata/<key>} is deleted here.
      * Only available for KV v2 stores.
      *
-     * @param mount Secret store mount point (without leading or trailing slash).
      * @param key   Secret path.
      * @throws VaultConnectorException on error
      * @since 0.8
+     * @since 2.0.0 {@code mount} parameter moved to {@link VaultConnector#kv2(String)}
      */
-    void deleteAllVersions(final String mount, final String key) throws VaultConnectorException;
+    void deleteAllVersions(final String key) throws VaultConnectorException;
 
     /**
      * Delete secret versions from Vault.
      * <br>
      * Only available for KV v2 stores.
      *
-     * @param mount    Secret store mount point (without leading or trailing slash).
      * @param key      Secret path.
      * @param versions Versions of the secret to delete.
      * @throws VaultConnectorException on error
      * @since 0.8
+     * @since 2.0.0 {@code mount} parameter moved to {@link VaultConnector#kv2(String)}
      */
-    void deleteVersions(final String mount, final String key, final int... versions)
+    void deleteVersions(final String key, final int... versions)
         throws VaultConnectorException;
 
     /**
      * Undelete (restore) secret versions from Vault.
      * Only available for KV v2 stores.
      *
-     * @param mount    Secret store mount point (without leading or trailing slash).
      * @param key      Secret path.
      * @param versions Versions of the secret to undelete.
      * @throws VaultConnectorException on error
      * @since 0.8
+     * @since 2.0.0 {@code mount} parameter moved to {@link VaultConnector#kv2(String)}
      */
-    void undeleteVersions(final String mount, final String key, final int... versions)
+    void undeleteVersions(final String key, final int... versions)
         throws VaultConnectorException;
 
     /**
      * Destroy secret versions from Vault.
      * Only available for KV v2 stores.
      *
-     * @param mount    Secret store mount point (without leading or trailing slash).
      * @param key      Secret path.
      * @param versions Versions of the secret to destroy.
      * @throws VaultConnectorException on error
      * @since 0.8
+     * @since 2.0.0 {@code mount} parameter moved to {@link VaultConnector#kv2(String)}
      */
-    void destroyVersions(final String mount, final String key, final int... versions)
+    void destroyVersions(final String key, final int... versions)
         throws VaultConnectorException;
 }

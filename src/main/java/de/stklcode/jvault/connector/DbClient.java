@@ -34,7 +34,7 @@ public interface DbClient {
      * @return the credentials response
      * @throws VaultConnectorException on error
      * @since 0.5.0
-     * @since 2.0.0 removed {@code mount} parameer
+     * @since 2.0.0 removed {@code mount} parameter
      */
     CredentialsResponse readCredentials(final String role) throws VaultConnectorException;
 
