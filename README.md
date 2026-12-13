@@ -101,6 +101,34 @@ vault.write("path/to/write", map);
 vault.delete("path/to/delete");
 ```
 
+### KV v2 secrets
+
+```java
+// Get client for the KV v2 engine mounted at "secret".
+KV2Client kv = vault.kv2("secret");
+
+// Write and read secret "secret/data/my/key".
+kv.writeData("my/key", Map.of("value", "secret value"));
+String value = kv.readData("my/key").get("value", String.class);
+
+// Read specific version and metadata.
+SecretResponse v1 = kv.readVersion("my/key", 1);
+MetadataResponse meta = kv.readMetadata("my/key");
+```
+
+### Secrets engines at custom mount points
+
+```java
+// Transit, PKI and AppRole use their default mount points ("transit", "pki", "auth/approle")...
+vault.transit().encrypt("my-key", plaintext);
+
+// ...or a custom one.
+vault.transit("transit-prod").encrypt("my-key", plaintext);
+vault.pki("pki_int").generateCertificateAndKey("my-role", PkiRequest.builder().withCommonName("example.com").build());
+vault.appRole("my-approle").listRoles();
+vault.db("postgres").readCredentials("readonly");
+```
+
 ### Token and role creation
 
 ```java

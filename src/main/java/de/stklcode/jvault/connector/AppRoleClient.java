@@ -27,10 +27,16 @@ import java.util.List;
 /**
  * AppRole client interface.
  * Provides methods to interact with Vault's AppRole API.
+ * <p>
+ * A client instance is bound to one auth method mount point, see {@link VaultConnector#appRole(String)}.
  *
  * @since 2.0.0 extracted from {@link VaultConnector}
  */
 public interface AppRoleClient {
+    /**
+     * Default mount point of the AppRole auth method.
+     */
+    String DEFAULT_MOUNT = "approle";
 
     /**
      * Register a new AppRole role from given metamodel.

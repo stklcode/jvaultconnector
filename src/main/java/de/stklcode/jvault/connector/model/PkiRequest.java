@@ -155,7 +155,7 @@ public record PkiRequest(
         /**
          * Specifies the requested CN for the certificate.
          * If the CN is allowed by role policy, it will be issued. If more than one common_name is desired, specify the
-         * alternative names in the {@link #} list.
+         * alternative names in the {@link #withAltNames(Collection)} list.
          *
          * @param commonName Certificate CN
          * @return self

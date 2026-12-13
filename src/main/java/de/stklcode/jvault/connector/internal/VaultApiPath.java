@@ -26,8 +26,6 @@ public final class VaultApiPath {
     // Base paths
     private static final String SYS = "sys";
     private static final String AUTH = "auth";
-    private static final String TRANSIT = "transit";
-    private static final String PKI = "pki";
 
     // System paths
     public static final String SYS_AUTH = SYS + "/auth";
@@ -39,10 +37,13 @@ public final class VaultApiPath {
     public static final String SYS_UNSEAL = SYS + "/unseal";
 
     // Auth paths
+    public static final String AUTH_PREFIX = AUTH + "/";
     public static final String AUTH_TOKEN = AUTH + "/token";
     public static final String AUTH_USERPASS_LOGIN = AUTH + "/userpass/login/";
-    public static final String AUTH_APPROLE = AUTH + "/approle/";
-    public static final String AUTH_APPROLE_ROLE = AUTH_APPROLE + "role/";
+
+    // AppRole auth paths (relative to mount point)
+    public static final String APPROLE_LOGIN = "/login";
+    public static final String APPROLE_ROLE = "/role";
 
     // Token operations
     public static final String TOKEN_LOOKUP = "/lookup";
@@ -58,20 +59,20 @@ public final class VaultApiPath {
     public static final String SECRET_UNDELETE = "/undelete/";
     public static final String SECRET_DESTROY = "/destroy/";
 
-    // Transit engine paths
-    public static final String TRANSIT_ENCRYPT = TRANSIT + "/encrypt/";
-    public static final String TRANSIT_DECRYPT = TRANSIT + "/decrypt/";
-    public static final String TRANSIT_HASH = TRANSIT + "/hash/";
+    // Transit engine paths (relative to mount point)
+    public static final String TRANSIT_ENCRYPT = "/encrypt/";
+    public static final String TRANSIT_DECRYPT = "/decrypt/";
+    public static final String TRANSIT_HASH = "/hash/";
 
-    // PKI engine paths
-    public static final String PKI_ISSUE = PKI + "/issue/";
-    public static final String PKI_ISSUER_ISSUE = PKI + "/issuer/%s/issue/%s";
-    public static final String PKI_REVOKE = PKI + "/revoke";
-    public static final String PKI_CA_CERT = PKI + "/cert/ca";
-    public static final String PKI_ISSUER_CERT = PKI + "/issuer/%s/json";
+    // PKI engine paths (relative to mount point)
+    public static final String PKI_ISSUE = "/issue/";
+    public static final String PKI_ISSUER_ISSUE = "/issuer/%s/issue/%s";
+    public static final String PKI_REVOKE = "/revoke";
+    public static final String PKI_CA_CERT = "/cert/ca";
+    public static final String PKI_ISSUER_CERT = "/issuer/%s/json";
 
-    // DB engine paths
-    public static final String DB_CREDS = "%s/creds/%s";
+    // DB engine paths (relative to mount point)
+    public static final String DB_CREDS = "/creds/";
 
     /**
      * Private constructor to prevent instantiation.
