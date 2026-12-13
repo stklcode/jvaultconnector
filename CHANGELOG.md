@@ -31,6 +31,7 @@
 * Prevent NUllPointerException on null or empty error responses (#150)
 * Do not retry permanent 501 errors, reject negative number of retries (#161)
 * Fix encoding of user-provided path segments with spaces (#160)
+* Throw `InvalidResponseException` instead of `NullPointerException` if a login response lacks authentication data (#162)
 
 ### Removal
 * Remove deprecated `read...Credentials()` methods (#112)

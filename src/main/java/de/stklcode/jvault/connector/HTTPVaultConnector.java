@@ -18,6 +18,7 @@ package de.stklcode.jvault.connector;
 
 import de.stklcode.jvault.connector.exception.AuthorizationRequiredException;
 import de.stklcode.jvault.connector.exception.InvalidRequestException;
+import de.stklcode.jvault.connector.exception.InvalidResponseException;
 import de.stklcode.jvault.connector.exception.VaultConnectorException;
 import de.stklcode.jvault.connector.internal.RequestHelper;
 import de.stklcode.jvault.connector.model.*;
@@ -153,6 +154,9 @@ public class HTTPVaultConnector implements VaultConnector {
         /* Issue request and parse response */
         AuthResponse auth = request.post(path, payload, token, AuthResponse.class);
         /* verify response */
+        if (auth.auth() == null || auth.auth().clientToken() == null) {
+            throw new InvalidResponseException("Response does not contain authentication data");
+        }
         this.token = auth.auth().clientToken();
         this.tokenTTL = System.currentTimeMillis() + auth.auth().leaseDuration() * 1000L;
         this.authorized = true;

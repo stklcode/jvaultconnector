@@ -35,6 +35,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -300,6 +301,23 @@ class HTTPVaultConnectorTest {
             );
             assertEquals(400, e.getStatusCode(), "Unexpected status code in exception");
             assertEquals(expectedResponse, e.getResponse(), "Unexpected response message in exception");
+        }
+    }
+
+    /**
+     * Login responses without authentication data must be rejected, the connector stays unauthorized.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"{}", "{\"auth\": null}", "{\"auth\": {\"client_token\": null}}"})
+    void missingAuthDataTest(String body, WireMockRuntimeInfo wireMock) throws Exception {
+        try (var connector = HTTPVaultConnector.builder(wireMock.getHttpBaseUrl()).withTimeout(TIMEOUT).build()) {
+            mockHttpResponse(200, body, "application/json");
+
+            assertThrows(InvalidResponseException.class, () -> connector.authUserPass("user", "pass"), "authUserPass() accepted " + body);
+            assertFalse(connector.isAuthorized(), "Connector authorized after authUserPass() without auth data");
+
+            assertThrows(InvalidResponseException.class, () -> connector.authAppRole("role", "secret"), "authAppRole() accepted " + body);
+            assertFalse(connector.isAuthorized(), "Connector authorized after authAppRole() without auth data");
         }
     }
 
