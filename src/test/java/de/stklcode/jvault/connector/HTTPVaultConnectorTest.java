@@ -24,6 +24,7 @@ import com.github.tomakehurst.wiremock.stubbing.Scenario;
 import de.stklcode.jvault.connector.exception.ConnectionException;
 import de.stklcode.jvault.connector.exception.InvalidResponseException;
 import de.stklcode.jvault.connector.exception.PermissionDeniedException;
+import de.stklcode.jvault.connector.model.PkiRequest;
 import de.stklcode.jvault.connector.model.Token;
 import de.stklcode.jvault.connector.model.response.AuthResponse;
 import de.stklcode.jvault.connector.model.response.CredentialsResponse;
@@ -35,6 +36,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
@@ -544,52 +546,52 @@ class HTTPVaultConnectorTest {
             ),
             Arguments.of(
                 "kv2().readData()",
-                (ThrowingConsumer<HTTPVaultConnector>) c -> c.kv2().readData("kv", "path/to/my secret"),
+                (ThrowingConsumer<HTTPVaultConnector>) c -> c.kv2("kv").readData("path/to/my secret"),
                 "/v1/kv/data/path/to/my%20secret"
             ),
             Arguments.of(
                 "kv2().readVersion()",
-                (ThrowingConsumer<HTTPVaultConnector>) c -> c.kv2().readVersion("kv", "path/to/my secret", 2),
+                (ThrowingConsumer<HTTPVaultConnector>) c -> c.kv2("kv").readVersion("path/to/my secret", 2),
                 "/v1/kv/data/path/to/my%20secret?version=2"
             ),
             Arguments.of(
                 "kv2().readMetadata()",
-                (ThrowingConsumer<HTTPVaultConnector>) c -> c.kv2().readMetadata("kv", "path/to/my secret"),
+                (ThrowingConsumer<HTTPVaultConnector>) c -> c.kv2("kv").readMetadata("path/to/my secret"),
                 "/v1/kv/metadata/path/to/my%20secret"
             ),
             Arguments.of(
                 "kv2().updateMetadata()",
-                (ThrowingConsumer<HTTPVaultConnector>) c -> c.kv2().updateMetadata("kv", "path/to/my secret", 5, false),
+                (ThrowingConsumer<HTTPVaultConnector>) c -> c.kv2("kv").updateMetadata("path/to/my secret", 5, false),
                 "/v1/kv/metadata/path/to/my%20secret"
             ),
             Arguments.of(
                 "kv2().writeData()",
-                (ThrowingConsumer<HTTPVaultConnector>) c -> c.kv2().writeData("kv", "path/to/my secret", Map.of("k", "v")),
+                (ThrowingConsumer<HTTPVaultConnector>) c -> c.kv2("kv").writeData("path/to/my secret", Map.of("k", "v")),
                 "/v1/kv/data/path/to/my%20secret"
             ),
             Arguments.of(
                 "kv2().deleteLatestVersion()",
-                (ThrowingConsumer<HTTPVaultConnector>) c -> c.kv2().deleteLatestVersion("kv", "path/to/my secret"),
+                (ThrowingConsumer<HTTPVaultConnector>) c -> c.kv2("kv").deleteLatestVersion("path/to/my secret"),
                 "/v1/kv/data/path/to/my%20secret"
             ),
             Arguments.of(
                 "kv2().deleteAllVersions()",
-                (ThrowingConsumer<HTTPVaultConnector>) c -> c.kv2().deleteAllVersions("kv", "path/to/my secret"),
+                (ThrowingConsumer<HTTPVaultConnector>) c -> c.kv2("kv").deleteAllVersions("path/to/my secret"),
                 "/v1/kv/metadata/path/to/my%20secret"
             ),
             Arguments.of(
                 "kv2().deleteVersions()",
-                (ThrowingConsumer<HTTPVaultConnector>) c -> c.kv2().deleteVersions("kv", "path/to/my secret", 1),
+                (ThrowingConsumer<HTTPVaultConnector>) c -> c.kv2("kv").deleteVersions("path/to/my secret", 1),
                 "/v1/kv/delete/path/to/my%20secret"
             ),
             Arguments.of(
                 "kv2().undeleteVersions()",
-                (ThrowingConsumer<HTTPVaultConnector>) c -> c.kv2().undeleteVersions("kv", "path/to/my secret", 1),
+                (ThrowingConsumer<HTTPVaultConnector>) c -> c.kv2("kv").undeleteVersions("path/to/my secret", 1),
                 "/v1/kv/undelete/path/to/my%20secret"
             ),
             Arguments.of(
                 "kv2().destroyVersions()",
-                (ThrowingConsumer<HTTPVaultConnector>) c -> c.kv2().destroyVersions("kv", "path/to/my secret", 1),
+                (ThrowingConsumer<HTTPVaultConnector>) c -> c.kv2("kv").destroyVersions("path/to/my secret", 1),
                 "/v1/kv/destroy/path/to/my%20secret"
             ),
             Arguments.of(
@@ -629,10 +631,103 @@ class HTTPVaultConnectorTest {
             ),
             Arguments.of(
                 "kv2().readData() with nested mount and special characters",
-                (ThrowingConsumer<HTTPVaultConnector>) c -> c.kv2().readData("team/kv", "a+b/c?d"),
+                (ThrowingConsumer<HTTPVaultConnector>) c -> c.kv2("team/kv").readData("a+b/c?d"),
                 "/v1/team/kv/data/a%2Bb/c%3Fd"
+            ),
+            Arguments.of(
+                "kv2() with leading and trailing slash in mount",
+                (ThrowingConsumer<HTTPVaultConnector>) c -> c.kv2("/kv/").readData("secret"),
+                "/v1/kv/data/secret"
+            ),
+            Arguments.of(
+                "transit() with custom mount",
+                (ThrowingConsumer<HTTPVaultConnector>) c -> c.transit("transit-prod").decrypt("my key", "vault:v1:x"),
+                "/v1/transit-prod/decrypt/my%20key"
+            ),
+            Arguments.of(
+                "transit().hash() with custom mount",
+                (ThrowingConsumer<HTTPVaultConnector>) c -> c.transit("team/transit").hash("sha2-256", "data"),
+                "/v1/team/transit/hash/sha2-256"
+            ),
+            Arguments.of(
+                "pki().generateCertificateAndKey()",
+                (ThrowingConsumer<HTTPVaultConnector>) c -> c.pki().generateCertificateAndKey("my role", PkiRequest.builder().build()),
+                "/v1/pki/issue/my%20role"
+            ),
+            Arguments.of(
+                "pki() with custom mount, issue",
+                (ThrowingConsumer<HTTPVaultConnector>) c -> c.pki("pki_int").generateCertificateAndKey("my role", PkiRequest.builder().build()),
+                "/v1/pki_int/issue/my%20role"
+            ),
+            Arguments.of(
+                "pki() with custom mount, issue with issuer",
+                (ThrowingConsumer<HTTPVaultConnector>) c -> c.pki("pki_int").generateCertificateAndKey("my issuer", "my role", PkiRequest.builder().build()),
+                "/v1/pki_int/issuer/my%20issuer/issue/my%20role"
+            ),
+            Arguments.of(
+                "pki() with custom mount, revoke",
+                (ThrowingConsumer<HTTPVaultConnector>) c -> c.pki("pki_int").revokeBySerial("01:02"),
+                "/v1/pki_int/revoke"
+            ),
+            Arguments.of(
+                "pki() with custom mount, CA certificate",
+                (ThrowingConsumer<HTTPVaultConnector>) c -> c.pki("pki_int").readCaCert(),
+                "/v1/pki_int/cert/ca"
+            ),
+            Arguments.of(
+                "pki() with custom mount, issuer certificate",
+                (ThrowingConsumer<HTTPVaultConnector>) c -> c.pki("pki_int").readIssuerCert("default"),
+                "/v1/pki_int/issuer/default/json"
+            ),
+            Arguments.of(
+                "appRole() with custom mount, lookup",
+                (ThrowingConsumer<HTTPVaultConnector>) c -> c.appRole("approle-ci").lookup("my role"),
+                "/v1/auth/approle-ci/role/my%20role"
+            ),
+            Arguments.of(
+                "appRole() with custom mount, secret ID",
+                (ThrowingConsumer<HTTPVaultConnector>) c -> c.appRole("approle-ci").createSecret("my role"),
+                "/v1/auth/approle-ci/role/my%20role/secret-id"
+            ),
+            Arguments.of(
+                "appRole() with custom mount, list roles",
+                (ThrowingConsumer<HTTPVaultConnector>) c -> c.appRole("approle-ci").listRoles(),
+                "/v1/auth/approle-ci/role?list=true"
+            ),
+            Arguments.of(
+                "appRole() with default mount, list roles",
+                (ThrowingConsumer<HTTPVaultConnector>) c -> c.appRole().listRoles(),
+                "/v1/auth/approle/role?list=true"
+            ),
+            Arguments.of(
+                "authAppRole() with default mount",
+                (ThrowingConsumer<HTTPVaultConnector>) c -> c.authAppRole("role-id", "secret-id"),
+                "/v1/auth/approle/login"
+            ),
+            Arguments.of(
+                "authAppRole() with custom mount",
+                (ThrowingConsumer<HTTPVaultConnector>) c -> c.authAppRole("team/approle", "role-id", null),
+                "/v1/auth/team/approle/login"
             )
         );
+    }
+
+    /**
+     * Mount points must not be {@code null}, empty or consist of slashes only.
+     */
+    @ParameterizedTest(name = "\"{0}\"")
+    @NullAndEmptySource
+    @ValueSource(strings = {"/", "//"})
+    void invalidMountTest(String mount, WireMockRuntimeInfo wireMock) throws URISyntaxException {
+        try (var connector = HTTPVaultConnector.builder(wireMock.getHttpBaseUrl()).withTimeout(TIMEOUT).build()) {
+            assertThrows(IllegalArgumentException.class, () -> connector.kv2(mount), "kv2() accepted invalid mount");
+            assertThrows(IllegalArgumentException.class, () -> connector.transit(mount), "transit() accepted invalid mount");
+            assertThrows(IllegalArgumentException.class, () -> connector.pki(mount), "pki() accepted invalid mount");
+            assertThrows(IllegalArgumentException.class, () -> connector.appRole(mount), "appRole() accepted invalid mount");
+            assertThrows(IllegalArgumentException.class, () -> connector.db(mount), "db() accepted invalid mount");
+            assertThrows(IllegalArgumentException.class, () -> connector.authAppRole(mount, "role", "secret"), "authAppRole() accepted invalid mount");
+        }
+        verify(0, anyRequestedFor(anyUrl()));
     }
 
     /**

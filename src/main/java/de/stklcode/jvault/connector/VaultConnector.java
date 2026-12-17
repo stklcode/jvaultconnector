@@ -69,6 +69,7 @@ public interface VaultConnector extends AutoCloseable {
 
     /**
      * Authorize to Vault using AppRole method.
+     * The auth method is expected at its default mount point {@code auth/approle}.
      *
      * @param roleID   The role ID
      * @param secretID The secret ID
@@ -76,7 +77,22 @@ public interface VaultConnector extends AutoCloseable {
      * @throws VaultConnectorException on error
      * @since 0.4.0
      */
-    AuthResponse authAppRole(final String roleID, final String secretID) throws VaultConnectorException;
+    default AuthResponse authAppRole(final String roleID, final String secretID) throws VaultConnectorException {
+        return authAppRole(AppRoleClient.DEFAULT_MOUNT, roleID, secretID);
+    }
+
+    /**
+     * Authorize to Vault using AppRole method mounted at a custom path.
+     *
+     * @param mount    Mount point of the auth method, without the {@code auth/} prefix, e.g. {@code approle}
+     * @param roleID   The role ID
+     * @param secretID The secret ID, may be {@code null} if the role does not require one
+     * @return The {@link AuthResponse}
+     * @throws VaultConnectorException on error
+     * @since 2.0.0
+     */
+    AuthResponse authAppRole(final String mount, final String roleID, final String secretID)
+        throws VaultConnectorException;
 
     /**
      * Get authorization status.
@@ -182,10 +198,11 @@ public interface VaultConnector extends AutoCloseable {
     /**
      * Get client for KV v2 API.
      *
+     * @param mount Mount point of the KV v2 secrets engine, e.g. {@code secret}
      * @return KV v2 client
      * @since 2.0.0
      */
-    KV2Client kv2();
+    KV2Client kv2(String mount);
 
     /**
      * Get client for token API.
@@ -196,20 +213,42 @@ public interface VaultConnector extends AutoCloseable {
     TokenClient token();
 
     /**
-     * Get client for AppRole API.
+     * Get client for AppRole API at the default mount point {@code auth/approle}.
      *
      * @return AppRole client
      * @since 2.0.0
      */
-    AppRoleClient appRole();
+    default AppRoleClient appRole() {
+        return appRole(AppRoleClient.DEFAULT_MOUNT);
+    }
 
     /**
-     * Get client for transit API.
+     * Get client for AppRole API.
+     *
+     * @param mount Mount point of the auth method, without the {@code auth/} prefix, e.g. {@code approle}
+     * @return AppRole client
+     * @since 2.0.0
+     */
+    AppRoleClient appRole(String mount);
+
+    /**
+     * Get client for transit API at the default mount point {@code transit}.
      *
      * @return Transit client
      * @since 2.0.0
      */
-    TransitClient transit();
+    default TransitClient transit() {
+        return transit(TransitClient.DEFAULT_MOUNT);
+    }
+
+    /**
+     * Get client for transit API.
+     *
+     * @param mount Mount point of the transit secrets engine, e.g. {@code transit}
+     * @return Transit client
+     * @since 2.0.0
+     */
+    TransitClient transit(String mount);
 
     /**
      * Get client for system API.
@@ -220,18 +259,29 @@ public interface VaultConnector extends AutoCloseable {
     SysClient sys();
 
     /**
-     * Get client for PKI API.
+     * Get client for PKI API at the default mount point {@code pki}.
      *
      * @return PKI client
      * @since 2.0.0
      */
-    PkiClient pki();
+    default PkiClient pki() {
+        return pki(PkiClient.DEFAULT_MOUNT);
+    }
+
+    /**
+     * Get client for PKI API.
+     *
+     * @param mount Mount point of the PKI secrets engine, e.g. {@code pki} or {@code pki_int}
+     * @return PKI client
+     * @since 2.0.0
+     */
+    PkiClient pki(String mount);
 
     /**
      * Get client for DB API.
      *
-     * @param mount Mount point
-     * @return CB client
+     * @param mount Mount point of the database secrets engine, e.g. {@code database}
+     * @return DB client
      * @since 2.0.0
      */
     DbClient db(String mount);

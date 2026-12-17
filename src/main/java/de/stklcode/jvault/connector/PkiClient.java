@@ -25,10 +25,18 @@ import de.stklcode.jvault.connector.model.response.PkiRevocationResponse;
 /**
  * PKI client interface.
  * Provides methods to interact with Vault's PKI API.
+ * <p>
+ * A client instance is bound to one secrets engine mount point, see {@link VaultConnector#pki(String)}.
  *
  * @since 2.0.0
  */
 public interface PkiClient {
+    /**
+     * Default mount point of the PKI secrets engine.
+     *
+     * @since 2.0.0
+     */
+    String DEFAULT_MOUNT = "pki";
 
     /**
      * Generate a new set of credentials (certificate and private key) based on the given role name using.

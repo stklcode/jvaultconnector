@@ -24,10 +24,18 @@ import java.util.Base64;
 /**
  * Transit client interface.
  * Provides methods to interact with Vault's transit API.
+ * <p>
+ * A client instance is bound to one secrets engine mount point, see {@link VaultConnector#transit(String)}.
  *
  * @since 2.0.0 extracted from {@link VaultConnector}
  */
 public interface TransitClient {
+    /**
+     * Default mount point of the transit secrets engine.
+     *
+     * @since 2.0.0
+     */
+    String DEFAULT_MOUNT = "transit";
 
     /**
      * Encrypt plaintext via transit engine from Vault.
