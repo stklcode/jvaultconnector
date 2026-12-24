@@ -45,6 +45,9 @@ public final class VaultApiPath {
     public static final String APPROLE_LOGIN = "/login";
     public static final String APPROLE_ROLE = "/role";
 
+    // JWT auth paths (relative to mount point)
+    public static final String JWT_LOGIN = "/login";
+
     // Token operations
     public static final String TOKEN_LOOKUP = "/lookup";
     public static final String TOKEN_LOOKUP_SELF = "/lookup-self";

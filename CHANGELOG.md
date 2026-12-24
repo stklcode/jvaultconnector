@@ -28,6 +28,7 @@
 * Retry connection errors, timeouts and status codes 412 or 429 with exponential backoff respecting `Retry-After` (#161)
 * Support custom mount points for transit, PKI and AppRole via `transit(mount)`, `pki(mount)`, `appRole(mount)`  and
   `authAppRole(mount, roleID, secretID)`, the no-argument variants use the default mount points (#163)
+* Support JWT authentication via `authJwt(role, jwt)` and `authJwt(mount, role, jwt)` (#164)
 
 ### Fixes
 * Properly parse response class in DB credential helper (#138)

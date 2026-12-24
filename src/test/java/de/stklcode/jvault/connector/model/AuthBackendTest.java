@@ -36,6 +36,8 @@ class AuthBackendTest {
     void forTypeTest() {
         assertEquals(AuthBackend.TOKEN, AuthBackend.forType("token"));
         assertEquals(AuthBackend.USERPASS, AuthBackend.forType("userpass"));
+        assertEquals(AuthBackend.JWT, AuthBackend.forType("jwt"));
+        assertEquals(AuthBackend.OIDC, AuthBackend.forType("oidc"));
         assertEquals(AuthBackend.GITHUB, AuthBackend.forType("github"));
         assertEquals(AuthBackend.UNKNOWN, AuthBackend.forType(""));
         assertEquals(AuthBackend.UNKNOWN, AuthBackend.forType("foobar"));

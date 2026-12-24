@@ -320,6 +320,30 @@ class HTTPVaultConnectorTest {
 
             assertThrows(InvalidResponseException.class, () -> connector.authAppRole("role", "secret"), "authAppRole() accepted " + body);
             assertFalse(connector.isAuthorized(), "Connector authorized after authAppRole() without auth data");
+
+            assertThrows(InvalidResponseException.class, () -> connector.authJwt("role", "jwt"), "authJwt() accepted " + body);
+            assertFalse(connector.isAuthorized(), "Connector authorized after authJwt() without auth data");
+        }
+    }
+
+    /**
+     * Test JWT login request, the role is optional.
+     */
+    @Test
+    void authJwtTest(WireMockRuntimeInfo wireMock) throws Exception {
+        try (var connector = HTTPVaultConnector.builder(wireMock.getHttpBaseUrl()).withTimeout(TIMEOUT).build()) {
+            mockHttpResponse(200, "{\"auth\": {\"client_token\": \"test-token\", \"lease_duration\": 3600}}", "application/json");
+
+            AuthResponse res = connector.authJwt("my-role", "my.jwt");
+            assertEquals("test-token", res.auth().clientToken(), "Unexpected client token");
+            assertTrue(connector.isAuthorized(), "Connector not authorized after authJwt()");
+            verify(postRequestedFor(urlEqualTo("/v1/auth/jwt/login"))
+                .withRequestBody(equalToJson("{\"role\": \"my-role\", \"jwt\": \"my.jwt\"}")));
+
+            // Without role, the property must be omitted.
+            connector.authJwt(null, "my.jwt");
+            verify(postRequestedFor(urlEqualTo("/v1/auth/jwt/login"))
+                .withRequestBody(equalToJson("{\"jwt\": \"my.jwt\"}")));
         }
     }
 
@@ -708,6 +732,11 @@ class HTTPVaultConnectorTest {
                 "authAppRole() with custom mount",
                 (ThrowingConsumer<HTTPVaultConnector>) c -> c.authAppRole("team/approle", "role-id", null),
                 "/v1/auth/team/approle/login"
+            ),
+            Arguments.of(
+                "authJwt() with custom mount",
+                (ThrowingConsumer<HTTPVaultConnector>) c -> c.authJwt("team/my jwt", "my-role", "my.jwt"),
+                "/v1/auth/team/my%20jwt/login"
             )
         );
     }
@@ -726,6 +755,7 @@ class HTTPVaultConnectorTest {
             assertThrows(IllegalArgumentException.class, () -> connector.appRole(mount), "appRole() accepted invalid mount");
             assertThrows(IllegalArgumentException.class, () -> connector.db(mount), "db() accepted invalid mount");
             assertThrows(IllegalArgumentException.class, () -> connector.authAppRole(mount, "role", "secret"), "authAppRole() accepted invalid mount");
+            assertThrows(IllegalArgumentException.class, () -> connector.authJwt(mount, "role", "jwt"), "authJwt() accepted invalid mount");
         }
         verify(0, anyRequestedFor(anyUrl()));
     }

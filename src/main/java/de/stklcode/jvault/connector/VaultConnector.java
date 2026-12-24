@@ -95,6 +95,32 @@ public interface VaultConnector extends AutoCloseable {
         throws VaultConnectorException;
 
     /**
+     * Authorize to Vault using a JSON Web Token (JWT).
+     * The auth method is expected at its default mount point {@code auth/jwt}.
+     *
+     * @param role The role name, may be {@code null} to use the default role configured for the auth method
+     * @param jwt  The signed JWT
+     * @return The {@link AuthResponse}
+     * @throws VaultConnectorException on error
+     * @since 2.0.0
+     */
+    default AuthResponse authJwt(final String role, final String jwt) throws VaultConnectorException {
+        return authJwt("jwt", role, jwt);
+    }
+
+    /**
+     * Authorize to Vault using a JSON Web Token (JWT) with the auth method mounted at a custom path.
+     *
+     * @param mount Mount point of the auth method, without the {@code auth/} prefix, e.g. {@code jwt} or {@code oidc}
+     * @param role  The role name, may be {@code null} to use the default role configured for the auth method
+     * @param jwt   The signed JWT
+     * @return The {@link AuthResponse}
+     * @throws VaultConnectorException on error
+     * @since 2.0.0
+     */
+    AuthResponse authJwt(final String mount, final String role, final String jwt) throws VaultConnectorException;
+
+    /**
      * Get authorization status.
      *
      * @return TRUE, if successfully authorized

@@ -18,6 +18,7 @@ Java Vault Connector is a connector library for [Vault](https://www.vaultproject
     * Token
     * Username/Password
     * AppRole (register and authenticate)
+    * JWT
 * Tokens
     * Creation and lookup of tokens and token roles
     * TokenBuilder for speaking creation of complex configurations
@@ -79,6 +80,12 @@ vault.authUserPass("username", "p4ssw0rd");
 
 // Authenticate with AppRole (secret - 2nd argument - is optional).
 vault.authAppRole("01234567-89ab-cdef-0123-456789abcdef", "fedcba98-7654-3210-fedc-ba9876543210");
+
+// Authenticate with JWT (role - 1st argument - may be null to use the default role).
+vault.authJwt("my-role", jwt);
+
+// Authenticate with JWT using a custom mount point.
+vault.authJwt("my-jwt", "my-role", jwt);
 ```
 
 ### Secret read & write

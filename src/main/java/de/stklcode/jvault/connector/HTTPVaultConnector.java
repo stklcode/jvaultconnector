@@ -142,6 +142,16 @@ public class HTTPVaultConnector implements VaultConnector {
         return queryAuth(AUTH_PREFIX + mountPath(mount) + APPROLE_LOGIN, payload);
     }
 
+    @Override
+    public final AuthResponse authJwt(final String mount, final String role, final String jwt)
+        throws VaultConnectorException {
+        final Map<String, String> payload = mapOfStrings(
+            "role", role,
+            "jwt", jwt
+        );
+        return queryAuth(AUTH_PREFIX + mountPath(mount) + JWT_LOGIN, payload);
+    }
+
     /**
      * Query authorization request to given backend.
      *

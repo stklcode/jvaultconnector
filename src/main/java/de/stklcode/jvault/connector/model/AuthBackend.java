@@ -26,6 +26,8 @@ public enum AuthBackend {
     TOKEN("token"),
     APPROLE("approle"),
     USERPASS("userpass"),
+    JWT("jwt"),
+    OIDC("oidc"),       // Same plugin as JWT, only login with an existing JWT is supported.
     GITHUB("github"),   // Not supported yet.
     UNKNOWN("");
 
