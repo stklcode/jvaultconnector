@@ -39,6 +39,9 @@ import static java.util.Collections.singletonMap;
 
 /**
  * Vault Connector implementation using Vault's HTTP API.
+ * <p>
+ * The connector is thread-safe and intended to be shared. The authorization state (token and expiration) is
+ * replaced atomically, so concurrent requests always use a consistent state.
  *
  * @author Stefan Kalscheuer
  * @since 0.1
@@ -46,9 +49,7 @@ import static java.util.Collections.singletonMap;
 public class HTTPVaultConnector implements VaultConnector {
     private final RequestHelper request;
 
-    private boolean authorized = false;     // Authorization status.
-    private String token;                   // Current token.
-    private long tokenTTL = 0;              // Expiration time for current token.
+    private volatile Session session = Session.NONE;    // Current authorization state.
 
     /**
      * Create connector using a {@link HTTPVaultConnectorBuilder}.
@@ -104,23 +105,19 @@ public class HTTPVaultConnector implements VaultConnector {
 
     @Override
     public final void resetAuth() {
-        token = null;
-        tokenTTL = 0;
-        authorized = false;
+        session = Session.NONE;
     }
 
     @Override
     public final boolean isAuthorized() {
-        return authorized && (tokenTTL == 0 || tokenTTL >= System.currentTimeMillis());
+        return session.isValid();
     }
 
     @Override
     public final TokenResponse authToken(final String token) throws VaultConnectorException {
-        /* set token */
-        this.token = token;
-        this.tokenTTL = 0;
+        /* Verify token, keep previous state on failure */
         TokenResponse res = request.get(AUTH_TOKEN + TOKEN_LOOKUP_SELF, emptyMap(), token, TokenResponse.class);
-        authorized = true;
+        session = new Session(token, 0);
 
         return res;
     }
@@ -163,14 +160,12 @@ public class HTTPVaultConnector implements VaultConnector {
     private AuthResponse queryAuth(final String path, final Map<String, String> payload)
         throws VaultConnectorException {
         /* Issue request and parse response */
-        AuthResponse auth = request.post(path, payload, token, AuthResponse.class);
+        AuthResponse auth = request.post(path, payload, currentToken(), AuthResponse.class);
         /* verify response */
         if (auth.auth() == null || auth.auth().clientToken() == null) {
             throw new InvalidResponseException("Response does not contain authentication data");
         }
-        this.token = auth.auth().clientToken();
-        this.tokenTTL = System.currentTimeMillis() + auth.auth().leaseDuration() * 1000L;
-        this.authorized = true;
+        session = new Session(auth.auth().clientToken(), System.currentTimeMillis() + auth.auth().leaseDuration() * 1000L);
 
         return auth;
     }
@@ -179,14 +174,14 @@ public class HTTPVaultConnector implements VaultConnector {
     public final SecretResponse read(final String key) throws VaultConnectorException {
         requireAuth();
         /* Issue request and parse secret response */
-        return request.get(encodePath(key), emptyMap(), token, PlainSecretResponse.class);
+        return request.get(encodePath(key), emptyMap(), currentToken(), PlainSecretResponse.class);
     }
 
     @Override
     public final List<String> list(final String path) throws VaultConnectorException {
         requireAuth();
 
-        SecretListResponse secrets = request.get(encodePath(path) + "/?list=true", emptyMap(), token, SecretListResponse.class);
+        SecretListResponse secrets = request.get(encodePath(path) + "/?list=true", emptyMap(), currentToken(), SecretListResponse.class);
 
         return secrets.keys();
     }
@@ -212,7 +207,7 @@ public class HTTPVaultConnector implements VaultConnector {
         }
 
         /* Issue request and expect code 204 with empty response */
-        request.postWithoutResponse(encodePath(key), payload, token);
+        request.postWithoutResponse(encodePath(key), payload, currentToken());
     }
 
     @Override
@@ -220,7 +215,7 @@ public class HTTPVaultConnector implements VaultConnector {
         requireAuth();
 
         /* Issue request and expect code 204 with empty response */
-        request.deleteWithoutResponse(encodePath(key), token);
+        request.deleteWithoutResponse(encodePath(key), currentToken());
     }
 
     @Override
@@ -228,7 +223,7 @@ public class HTTPVaultConnector implements VaultConnector {
         requireAuth();
 
         /* Issue request and expect code 204 with empty response */
-        request.putWithoutResponse(SYS_LEASES_REVOKE + encodePath(leaseID), emptyMap(), token);
+        request.putWithoutResponse(SYS_LEASES_REVOKE + encodePath(leaseID), emptyMap(), currentToken());
     }
 
     @Override
@@ -241,7 +236,7 @@ public class HTTPVaultConnector implements VaultConnector {
         );
 
         /* Issue request and parse secret response */
-        return request.put(SYS_LEASES_RENEW, payload, token, PlainSecretResponse.class);
+        return request.put(SYS_LEASES_RENEW, payload, currentToken(), PlainSecretResponse.class);
     }
 
     @Override
@@ -290,10 +285,18 @@ public class HTTPVaultConnector implements VaultConnector {
      */
     @Override
     public final void close() {
-        authorized = false;
-        token = null;
-        tokenTTL = 0;
+        session = Session.NONE;
         request.close();
+    }
+
+    /**
+     * Get the token of the current authorization state.
+     *
+     * @return Current token, {@code null} if not authorized
+     * @since 2.0.0
+     */
+    private String currentToken() {
+        return session.token();
     }
 
     /**
@@ -393,7 +396,7 @@ public class HTTPVaultConnector implements VaultConnector {
             /* Request HTTP response and parse secret metadata */
             Map<String, String> args = mapOfStrings("version", version);
 
-            return request.get(kv2Path(SECRET_DATA, key), args, token, MetaSecretResponse.class);
+            return request.get(kv2Path(SECRET_DATA, key), args, currentToken(), MetaSecretResponse.class);
         }
 
         @Override
@@ -402,7 +405,7 @@ public class HTTPVaultConnector implements VaultConnector {
             requireAuth();
 
             /* Request HTTP response and parse secret metadata */
-            return request.get(kv2Path(SECRET_METADATA, key), emptyMap(), token, MetadataResponse.class);
+            return request.get(kv2Path(SECRET_METADATA, key), emptyMap(), currentToken(), MetadataResponse.class);
         }
 
         @Override
@@ -416,7 +419,7 @@ public class HTTPVaultConnector implements VaultConnector {
                 "cas_required", casRequired
             );
 
-            request.postWithoutResponse(kv2Path(SECRET_METADATA, key), payload, token);
+            request.postWithoutResponse(kv2Path(SECRET_METADATA, key), payload, currentToken());
         }
 
         @Override
@@ -439,7 +442,7 @@ public class HTTPVaultConnector implements VaultConnector {
                     "data", data,
                     "options", options
                 ),
-                token,
+                currentToken(),
                 SecretVersionResponse.class
             );
         }
@@ -447,13 +450,13 @@ public class HTTPVaultConnector implements VaultConnector {
         @Override
         public final void deleteLatestVersion(final String key) throws VaultConnectorException {
             requireAuth();
-            request.deleteWithoutResponse(kv2Path(SECRET_DATA, key), token);
+            request.deleteWithoutResponse(kv2Path(SECRET_DATA, key), currentToken());
         }
 
         @Override
         public final void deleteAllVersions(final String key) throws VaultConnectorException {
             requireAuth();
-            request.deleteWithoutResponse(kv2Path(SECRET_METADATA, key), token);
+            request.deleteWithoutResponse(kv2Path(SECRET_METADATA, key), currentToken());
         }
 
         @Override
@@ -492,7 +495,7 @@ public class HTTPVaultConnector implements VaultConnector {
             Map<String, Object> payload = singletonMap("versions", versions);
 
             /* Issue request and expect code 204 with empty response */
-            request.postWithoutResponse(kv2Path(pathPart, key), payload, token);
+            request.postWithoutResponse(kv2Path(pathPart, key), payload, currentToken());
         }
 
         /**
@@ -548,7 +551,7 @@ public class HTTPVaultConnector implements VaultConnector {
                 throw new InvalidRequestException("Token must be provided.");
             }
 
-            return request.post(path, token, HTTPVaultConnector.this.token, AuthResponse.class);
+            return request.post(path, token, currentToken(), AuthResponse.class);
         }
 
         @Override
@@ -559,7 +562,7 @@ public class HTTPVaultConnector implements VaultConnector {
             return request.get(
                 AUTH_TOKEN + TOKEN_LOOKUP,
                 singletonMap("token", token),
-                HTTPVaultConnector.this.token,
+                currentToken(),
                 TokenResponse.class
             );
         }
@@ -575,7 +578,7 @@ public class HTTPVaultConnector implements VaultConnector {
             }
 
             // Issue request and expect code 204 with empty response.
-            request.postWithoutResponse(AUTH_TOKEN + TOKEN_ROLES + "/" + encode(name), role, token);
+            request.postWithoutResponse(AUTH_TOKEN + TOKEN_ROLES + "/" + encode(name), role, currentToken());
 
             return true;
         }
@@ -585,7 +588,7 @@ public class HTTPVaultConnector implements VaultConnector {
             requireAuth();
 
             // Request HTTP response and parse response.
-            return request.get(AUTH_TOKEN + TOKEN_ROLES + "/" + encode(name), emptyMap(), token, TokenRoleResponse.class);
+            return request.get(AUTH_TOKEN + TOKEN_ROLES + "/" + encode(name), emptyMap(), currentToken(), TokenRoleResponse.class);
         }
 
         @Override
@@ -604,7 +607,7 @@ public class HTTPVaultConnector implements VaultConnector {
             }
 
             // Issue request and expect code 204 with empty response.
-            request.deleteWithoutResponse(AUTH_TOKEN + TOKEN_ROLES + "/" + encode(name), token);
+            request.deleteWithoutResponse(AUTH_TOKEN + TOKEN_ROLES + "/" + encode(name), currentToken());
 
             return true;
         }
@@ -628,7 +631,7 @@ public class HTTPVaultConnector implements VaultConnector {
             requireAuth();
 
             /* Issue request and expect code 204 with empty response */
-            request.postWithoutResponse(rolePath + "/" + encode(role.name()), role, token);
+            request.postWithoutResponse(rolePath + "/" + encode(role.name()), role, currentToken());
 
             /* Set custom ID if provided */
             return !(role.id() != null && !role.id().isEmpty()) || setRoleID(role.name(), role.id());
@@ -641,7 +644,7 @@ public class HTTPVaultConnector implements VaultConnector {
             return request.get(
                 rolePath + "/" + encode(roleName),
                 emptyMap(),
-                token,
+                currentToken(),
                 AppRoleResponse.class
             );
         }
@@ -651,7 +654,7 @@ public class HTTPVaultConnector implements VaultConnector {
             requireAuth();
 
             /* Issue request and expect code 204 with empty response */
-            request.deleteWithoutResponse(rolePath + "/" + encode(roleName), token);
+            request.deleteWithoutResponse(rolePath + "/" + encode(roleName), currentToken());
 
             return true;
         }
@@ -663,7 +666,7 @@ public class HTTPVaultConnector implements VaultConnector {
             return request.get(
                 rolePath + "/" + encode(roleName) + "/role-id",
                 emptyMap(),
-                token,
+                currentToken(),
                 RawDataResponse.class
             ).data().get("role_id").toString();
         }
@@ -676,7 +679,7 @@ public class HTTPVaultConnector implements VaultConnector {
             request.postWithoutResponse(
                 rolePath + "/" + encode(roleName) + "/role-id",
                 singletonMap("role_id", roleID),
-                token
+                currentToken()
             );
 
             return true;
@@ -691,14 +694,14 @@ public class HTTPVaultConnector implements VaultConnector {
                 return request.post(
                     rolePath + "/" + encode(roleName) + "/custom-secret-id",
                     secret,
-                    token,
+                    currentToken(),
                     AppRoleSecretResponse.class
                 );
             } else {
                 return request.post(
                     rolePath + "/" + encode(roleName) + "/secret-id",
                     secret,
-                    token,
+                    currentToken(),
                     AppRoleSecretResponse.class
                 );
             }
@@ -713,7 +716,7 @@ public class HTTPVaultConnector implements VaultConnector {
             return request.post(
                 rolePath + "/" + encode(roleName) + "/secret-id/lookup",
                 new AppRoleSecret(secretID),
-                token,
+                currentToken(),
                 AppRoleSecretResponse.class
             );
         }
@@ -727,7 +730,7 @@ public class HTTPVaultConnector implements VaultConnector {
             request.postWithoutResponse(
                 rolePath + "/" + encode(roleName) + "/secret-id/destroy",
                 new AppRoleSecret(secretID),
-                token);
+                currentToken());
 
             return true;
         }
@@ -739,7 +742,7 @@ public class HTTPVaultConnector implements VaultConnector {
             SecretListResponse secrets = request.get(
                 rolePath + "?list=true",
                 emptyMap(),
-                token,
+                currentToken(),
                 SecretListResponse.class
             );
 
@@ -753,7 +756,7 @@ public class HTTPVaultConnector implements VaultConnector {
             SecretListResponse secrets = request.get(
                 rolePath + "/" + encode(roleName) + "/secret-id?list=true",
                 emptyMap(),
-                token,
+                currentToken(),
                 SecretListResponse.class
             );
 
@@ -783,7 +786,7 @@ public class HTTPVaultConnector implements VaultConnector {
                 "plaintext", plaintext
             );
 
-            return request.post(mount + TRANSIT_ENCRYPT + encode(keyName), payload, token, TransitResponse.class);
+            return request.post(mount + TRANSIT_ENCRYPT + encode(keyName), payload, currentToken(), TransitResponse.class);
         }
 
         @Override
@@ -795,7 +798,7 @@ public class HTTPVaultConnector implements VaultConnector {
                 "ciphertext", ciphertext
             );
 
-            return request.post(mount + TRANSIT_DECRYPT + encode(keyName), payload, token, TransitResponse.class);
+            return request.post(mount + TRANSIT_DECRYPT + encode(keyName), payload, currentToken(), TransitResponse.class);
         }
 
         @Override
@@ -812,7 +815,7 @@ public class HTTPVaultConnector implements VaultConnector {
                 "format", format
             );
 
-            return request.post(mount + TRANSIT_HASH + encode(algorithm), payload, token, TransitResponse.class);
+            return request.post(mount + TRANSIT_HASH + encode(algorithm), payload, currentToken(), TransitResponse.class);
         }
     }
 
@@ -823,12 +826,12 @@ public class HTTPVaultConnector implements VaultConnector {
 
         @Override
         public final SealResponse sealStatus() throws VaultConnectorException {
-            return request.get(SYS_SEAL_STATUS, emptyMap(), token, SealResponse.class);
+            return request.get(SYS_SEAL_STATUS, emptyMap(), currentToken(), SealResponse.class);
         }
 
         @Override
         public final void seal() throws VaultConnectorException {
-            request.put(SYS_SEAL, emptyMap(), token);
+            request.put(SYS_SEAL, emptyMap(), currentToken());
         }
 
         @Override
@@ -838,7 +841,7 @@ public class HTTPVaultConnector implements VaultConnector {
                 "reset", reset
             );
 
-            return request.put(SYS_UNSEAL, param, token, SealResponse.class);
+            return request.put(SYS_UNSEAL, param, currentToken(), SealResponse.class);
         }
 
         @Override
@@ -852,7 +855,7 @@ public class HTTPVaultConnector implements VaultConnector {
                     "sealedcode", "200",    // Default: 503.
                     "uninitcode", "200"     // Default: 501.
                 ),
-                token,
+                currentToken(),
                 HealthResponse.class
             );
         }
@@ -860,7 +863,7 @@ public class HTTPVaultConnector implements VaultConnector {
         @Override
         public final List<AuthBackend> getAuthBackends() throws VaultConnectorException {
             /* Issue request and parse response */
-            AuthMethodsResponse amr = request.get(SYS_AUTH, emptyMap(), token, AuthMethodsResponse.class);
+            AuthMethodsResponse amr = request.get(SYS_AUTH, emptyMap(), currentToken(), AuthMethodsResponse.class);
 
             return amr.supportedMethods().values().stream().map(AuthMethod::type).toList();
         }
@@ -881,32 +884,32 @@ public class HTTPVaultConnector implements VaultConnector {
 
         @Override
         public PkiResponse generateCertificateAndKey(final String name, final PkiRequest pkiRequest) throws VaultConnectorException {
-            return request.post(mount + PKI_ISSUE + encode(name), pkiRequest, token, PkiResponse.class);
+            return request.post(mount + PKI_ISSUE + encode(name), pkiRequest, currentToken(), PkiResponse.class);
         }
 
         @Override
         public PkiResponse generateCertificateAndKey(final String issuer, final String name, final PkiRequest pkiRequest) throws VaultConnectorException {
-            return request.post(mount + PKI_ISSUER_ISSUE.formatted(encode(issuer), encode(name)), pkiRequest, token, PkiResponse.class);
+            return request.post(mount + PKI_ISSUER_ISSUE.formatted(encode(issuer), encode(name)), pkiRequest, currentToken(), PkiResponse.class);
         }
 
         @Override
         public PkiRevocationResponse revokeBySerial(String serial) throws VaultConnectorException {
-            return request.post(mount + PKI_REVOKE, Map.of("serial_number", serial), token, PkiRevocationResponse.class);
+            return request.post(mount + PKI_REVOKE, Map.of("serial_number", serial), currentToken(), PkiRevocationResponse.class);
         }
 
         @Override
         public PkiRevocationResponse revokeCertificate(String certificate) throws VaultConnectorException {
-            return request.post(mount + PKI_REVOKE, Map.of("certificate", certificate), token, PkiRevocationResponse.class);
+            return request.post(mount + PKI_REVOKE, Map.of("certificate", certificate), currentToken(), PkiRevocationResponse.class);
         }
 
         @Override
         public PkiCaResponse readCaCert() throws VaultConnectorException {
-            return request.get(mount + PKI_CA_CERT, emptyMap(), token, PkiCaResponse.class);
+            return request.get(mount + PKI_CA_CERT, emptyMap(), currentToken(), PkiCaResponse.class);
         }
 
         @Override
         public PkiCaResponse readIssuerCert(String issuer) throws VaultConnectorException {
-            return request.get(mount + PKI_ISSUER_CERT.formatted(encode(issuer)), emptyMap(), token, PkiCaResponse.class);
+            return request.get(mount + PKI_ISSUER_CERT.formatted(encode(issuer)), emptyMap(), currentToken(), PkiCaResponse.class);
         }
     }
 
@@ -927,8 +930,32 @@ public class HTTPVaultConnector implements VaultConnector {
         public CredentialsResponse readCredentials(final String role) throws VaultConnectorException {
             requireAuth();
 
-            return request.get(mount + DB_CREDS + encode(role), emptyMap(), token, CredentialsResponse.class);
+            return request.get(mount + DB_CREDS + encode(role), emptyMap(), currentToken(), CredentialsResponse.class);
         }
 
+    }
+
+    /**
+     * Immutable authorization state.
+     * The connector replaces the instance as a whole, so token and expiration always match.
+     *
+     * @param token  Vault token, {@code null} if not authorized.
+     * @param expiry Expiration time in milliseconds since epoch, {@code 0} if the token does not expire.
+     * @since 2.0.0
+     */
+    private record Session(String token, long expiry) {
+        private static final Session NONE = new Session(null, 0);
+
+        /**
+         * @return {@code true} if a token is present and not expired
+         */
+        boolean isValid() {
+            return token != null && (expiry == 0 || expiry >= System.currentTimeMillis());
+        }
+
+        @Override
+        public String toString() {
+            return "Session[token=" + (token == null ? "null" : "***") + ", expiry=" + expiry + "]";
+        }
     }
 }

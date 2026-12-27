@@ -26,7 +26,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-import java.lang.reflect.Field;
 import java.time.Duration;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
@@ -111,7 +110,7 @@ class RequestRetryTest {
             .whenScenarioStateIs("ok").willReturn(aResponse().withStatus(204)));
 
         try (var connector = connector(wireMock, 1)) {
-            setPrivate(connector, "authorized", true);
+            HTTPVaultConnectorTest.authorize(connector, "test-token");
             assertDoesNotThrow(() -> connector.write("secret/foo", "bar"), "POST request not retried");
         }
         verify(2, postRequestedFor(urlEqualTo("/v1/secret/foo")).withRequestBody(equalToJson("{\"value\":\"bar\"}")));
@@ -204,9 +203,4 @@ class RequestRetryTest {
             .build();
     }
 
-    private static void setPrivate(Object target, String fieldName, Object value) throws Exception {
-        Field field = target.getClass().getDeclaredField(fieldName);
-        field.setAccessible(true);
-        field.set(target, value);
-    }
 }

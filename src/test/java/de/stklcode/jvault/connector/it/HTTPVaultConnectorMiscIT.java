@@ -135,7 +135,7 @@ class HTTPVaultConnectorMiscIT extends HTTPVaultConnectorITBase {
      */
     @Test
     @DisplayName("Connector close test")
-    void closeTest() throws NoSuchFieldException, IllegalAccessException {
+    void closeTest() throws ReflectiveOperationException {
         authUser();
         assumeTrue(connector.isAuthorized());
 
@@ -143,8 +143,11 @@ class HTTPVaultConnectorMiscIT extends HTTPVaultConnectorITBase {
         assertFalse(connector.isAuthorized(), "Not unauthorized after close()");
 
         // Verify that (private) token has indeed been removed.
-        Field tokenField = HTTPVaultConnector.class.getDeclaredField("token");
-        tokenField.setAccessible(true);
-        assertNull(tokenField.get(connector), "Token not removed after close()");
+        Field sessionField = HTTPVaultConnector.class.getDeclaredField("session");
+        sessionField.setAccessible(true);
+        Object session = sessionField.get(connector);
+        var tokenAccessor = session.getClass().getDeclaredMethod("token");
+        tokenAccessor.setAccessible(true);
+        assertNull(tokenAccessor.invoke(session), "Token not removed after close()");
     }
 }

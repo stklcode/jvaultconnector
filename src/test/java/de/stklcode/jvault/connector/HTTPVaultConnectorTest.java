@@ -70,8 +70,7 @@ class HTTPVaultConnectorTest {
     @Test
     void readDbCredentialsTest(WireMockRuntimeInfo wireMock) throws Exception {
         try (var connector = HTTPVaultConnector.builder(wireMock.getHttpBaseUrl()).build()) {
-            setPrivate(connector, "authorized", true);
-            setPrivate(connector, "token", "test-token");
+            authorize(connector, "test-token");
 
             mockHttpResponse(
                 "/v1/database/creds/my-role",
@@ -106,8 +105,7 @@ class HTTPVaultConnectorTest {
     @Test
     void renewTest(WireMockRuntimeInfo wireMock) throws Exception {
         try (var connector = HTTPVaultConnector.builder(wireMock.getHttpBaseUrl()).build()) {
-            setPrivate(connector, "authorized", true);
-            setPrivate(connector, "token", "test-token");
+            authorize(connector, "test-token");
 
             // Response as returned by Vault, without data.
             mockHttpResponse(
@@ -159,8 +157,7 @@ class HTTPVaultConnectorTest {
     @Test
     void createTokenTest(WireMockRuntimeInfo wireMock) throws Exception {
         try (var connector = HTTPVaultConnector.builder(wireMock.getHttpBaseUrl()).build()) {
-            setPrivate(connector, "authorized", true);
-            setPrivate(connector, "token", "test-token");
+            authorize(connector, "test-token");
 
             stubFor(post(urlEqualTo("/v1/auth/token/create")).willReturn(
                 aResponse().withStatus(200).withHeader("Content-Type", "application/json").withBody(
@@ -348,6 +345,105 @@ class HTTPVaultConnectorTest {
     }
 
     /**
+     * A failed token login keeps the previous authorization state.
+     */
+    @Test
+    void failedAuthTokenKeepsStateTest(WireMockRuntimeInfo wireMock) throws Exception {
+        try (var connector = HTTPVaultConnector.builder(wireMock.getHttpBaseUrl()).withTimeout(TIMEOUT).build()) {
+            // Not authorized before, not authorized after failed login.
+            mockHttpResponse(403, "{\"errors\":[\"permission denied\"]}", "application/json");
+            assertThrows(PermissionDeniedException.class, () -> connector.authToken("invalid-token"));
+            assertFalse(connector.isAuthorized(), "Connector authorized after failed token login");
+
+            // Authorized before, still authorized with the previous token after failed login.
+            authorize(connector, "valid-token");
+            assertThrows(PermissionDeniedException.class, () -> connector.authToken("invalid-token"));
+            assertTrue(connector.isAuthorized(), "Authorization lost after failed token login");
+
+            resetAllRequests();
+            mockHttpResponse(200, "{\"data\":{\"keys\":[]}}", "application/json");
+            assertDoesNotThrow(() -> connector.list("secret"));
+            verify(getRequestedFor(anyUrl()).withHeader("X-Vault-Token", equalTo("valid-token")));
+        }
+    }
+
+    /**
+     * While a token login is in progress, concurrent requests keep using the previous token.
+     * The new token is applied only after it has been verified.
+     */
+    @Test
+    void authTokenInProgressTest(WireMockRuntimeInfo wireMock) throws Exception {
+        try (var connector = HTTPVaultConnector.builder(wireMock.getHttpBaseUrl()).withTimeout(TIMEOUT).build()) {
+            authorize(connector, "valid-token");
+            stubFor(get(urlPathEqualTo("/v1/auth/token/lookup-self")).willReturn(
+                aResponse().withStatus(403).withFixedDelay(1000)
+            ));
+            stubFor(get(urlPathEqualTo("/v1/secret/")).willReturn(okJson("{\"data\":{\"keys\":[]}}")));
+
+            var login = java.util.concurrent.CompletableFuture.runAsync(() ->
+                assertThrows(PermissionDeniedException.class, () -> connector.authToken("unverified-token"))
+            );
+            // Wait until the login request has reached the server.
+            long deadline = System.currentTimeMillis() + 5000;
+            while (findAll(getRequestedFor(urlPathEqualTo("/v1/auth/token/lookup-self"))).isEmpty()
+                && System.currentTimeMillis() < deadline) {
+                Thread.onSpinWait();
+            }
+
+            assertDoesNotThrow(() -> connector.list("secret"));
+            login.get(5, java.util.concurrent.TimeUnit.SECONDS);
+
+            verify(getRequestedFor(urlPathEqualTo("/v1/secret/")).withHeader("X-Vault-Token", equalTo("valid-token")));
+            verify(0, getRequestedFor(urlPathEqualTo("/v1/secret/")).withHeader("X-Vault-Token", equalTo("unverified-token")));
+        }
+    }
+
+    /**
+     * Concurrent logins and requests always see a consistent authorization state.
+     * Each login replaces token and expiration together, so a request never uses a reset or half-updated state.
+     */
+    @Test
+    void concurrentAuthTest(WireMockRuntimeInfo wireMock) throws Exception {
+        try (var connector = HTTPVaultConnector.builder(wireMock.getHttpBaseUrl()).withTimeout(TIMEOUT).build()) {
+            stubFor(post(urlPathMatching("/v1/auth/userpass/login/.*")).willReturn(okJson(
+                "{\"auth\":{\"client_token\":\"token-1\",\"lease_duration\":3600}}"
+            )));
+            stubFor(get(urlPathEqualTo("/v1/secret/")).willReturn(okJson("{\"data\":{\"keys\":[]}}")));
+            connector.authUserPass("user", "pass");
+
+            int threads = 8;
+            int iterations = 50;
+            var pool = java.util.concurrent.Executors.newFixedThreadPool(threads);
+            try {
+                var futures = new java.util.ArrayList<java.util.concurrent.Future<?>>();
+                for (int t = 0; t < threads; t++) {
+                    boolean login = t % 2 == 0;
+                    futures.add(pool.submit(() -> {
+                        for (int i = 0; i < iterations; i++) {
+                            if (login) {
+                                connector.authUserPass("user", "pass");
+                            } else {
+                                connector.list("secret");
+                            }
+                            assertTrue(connector.isAuthorized(), "Connector unauthorized during concurrent logins");
+                        }
+                        return null;
+                    }));
+                }
+                for (var f : futures) {
+                    f.get(30, java.util.concurrent.TimeUnit.SECONDS);
+                }
+            } finally {
+                pool.shutdownNow();
+            }
+
+            // All requests carried the token, none was sent without.
+            verify(0, getRequestedFor(urlPathEqualTo("/v1/secret/")).withoutHeader("X-Vault-Token"));
+            verify(threads / 2 * iterations, getRequestedFor(urlPathEqualTo("/v1/secret/")).withHeader("X-Vault-Token", equalTo("token-1")));
+        }
+    }
+
+    /**
      * Test constructors of the {@link HTTPVaultConnector} class.
      */
     @Test
@@ -437,7 +533,7 @@ class HTTPVaultConnectorTest {
     void parseExceptionTest(WireMockRuntimeInfo wireMock) throws URISyntaxException {
         HTTPVaultConnector connector = HTTPVaultConnector.builder(wireMock.getHttpBaseUrl()).withTimeout(TIMEOUT).build();
         // Mock authorization.
-        setPrivate(connector, "authorized", true);
+        authorize(connector, "test-token");
         // Mock response.
         mockHttpResponse(200, "invalid", "application/json");
 
@@ -471,7 +567,7 @@ class HTTPVaultConnectorTest {
     void nonEmpty204ResponseTest(WireMockRuntimeInfo wireMock) throws URISyntaxException {
         HTTPVaultConnector connector = HTTPVaultConnector.builder(wireMock.getHttpBaseUrl()).withTimeout(TIMEOUT).build();
         // Mock authorization.
-        setPrivate(connector, "authorized", true);
+        authorize(connector, "test-token");
         // Mock response.
         mockHttpResponse(200, "{}", "application/json");
 
@@ -528,7 +624,7 @@ class HTTPVaultConnectorTest {
     void pathEncodingTest(String name, ThrowingConsumer<HTTPVaultConnector> call, String expectedUrl,
                           WireMockRuntimeInfo wireMock) throws Throwable {
         try (var connector = HTTPVaultConnector.builder(wireMock.getHttpBaseUrl()).withTimeout(TIMEOUT).build()) {
-            setPrivate(connector, "authorized", true);
+            authorize(connector, "test-token");
             mockHttpResponse(200, "{}", "application/json");
 
             try {
@@ -826,17 +922,6 @@ class HTTPVaultConnectorTest {
         return value;
     }
 
-    private void setPrivate(Object target, String fieldName, Object value) {
-        try {
-            Field field = target.getClass().getDeclaredField(fieldName);
-            boolean accessible = field.canAccess(target);
-            field.setAccessible(true);
-            field.set(target, value);
-            field.setAccessible(accessible);
-        } catch (NoSuchFieldException | IllegalAccessException e) {
-            // Should not occur, to be taken care of in test code.
-        }
-    }
 
     /**
      * Mock a 500 response for the first request and a 200 response for all subsequent requests.
@@ -862,5 +947,20 @@ class HTTPVaultConnectorTest {
                 aResponse().withStatus(status).withBody(body).withHeader("Content-Type", contentType)
             )
         );
+    }
+
+    /**
+     * Set the connector's authorization state without login request.
+     */
+    static void authorize(HTTPVaultConnector connector, String token) {
+        try {
+            Field field = HTTPVaultConnector.class.getDeclaredField("session");
+            var ctor = field.getType().getDeclaredConstructor(String.class, long.class);
+            ctor.setAccessible(true);
+            field.setAccessible(true);
+            field.set(connector, ctor.newInstance(token, 0L));
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("Failed to set authorization state", e);
+        }
     }
 }
