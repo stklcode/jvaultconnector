@@ -889,26 +889,31 @@ public class HTTPVaultConnector implements VaultConnector {
 
         @Override
         public PkiResponse generateCertificateAndKey(final String name, final PkiRequest pkiRequest) throws VaultConnectorException {
+            requireAuth();
             return request.post(mount + PKI_ISSUE + encode(name), pkiRequest, currentToken(), PkiResponse.class);
         }
 
         @Override
         public PkiResponse generateCertificateAndKey(final String issuer, final String name, final PkiRequest pkiRequest) throws VaultConnectorException {
+            requireAuth();
             return request.post(mount + PKI_ISSUER_ISSUE.formatted(encode(issuer), encode(name)), pkiRequest, currentToken(), PkiResponse.class);
         }
 
         @Override
         public PkiRevocationResponse revokeBySerial(String serial) throws VaultConnectorException {
+            requireAuth();
             return request.post(mount + PKI_REVOKE, Map.of("serial_number", serial), currentToken(), PkiRevocationResponse.class);
         }
 
         @Override
         public PkiRevocationResponse revokeCertificate(String certificate) throws VaultConnectorException {
+            requireAuth();
             return request.post(mount + PKI_REVOKE, Map.of("certificate", certificate), currentToken(), PkiRevocationResponse.class);
         }
 
         @Override
         public PkiCaResponse readCaCert() throws VaultConnectorException {
+            // CA and issuer certificates are public, Vault serves them without authentication.
             return request.get(mount + PKI_CA_CERT, emptyMap(), currentToken(), PkiCaResponse.class);
         }
 

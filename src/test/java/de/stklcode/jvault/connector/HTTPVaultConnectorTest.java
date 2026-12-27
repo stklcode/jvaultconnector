@@ -21,6 +21,7 @@ import com.github.tomakehurst.wiremock.junit5.WireMockRuntimeInfo;
 import com.github.tomakehurst.wiremock.junit5.WireMockTest;
 import com.github.tomakehurst.wiremock.matching.UrlPattern;
 import com.github.tomakehurst.wiremock.stubbing.Scenario;
+import de.stklcode.jvault.connector.exception.AuthorizationRequiredException;
 import de.stklcode.jvault.connector.exception.ConnectionException;
 import de.stklcode.jvault.connector.exception.InvalidResponseException;
 import de.stklcode.jvault.connector.exception.PermissionDeniedException;
@@ -440,6 +441,28 @@ class HTTPVaultConnectorTest {
             // All requests carried the token, none was sent without.
             verify(0, getRequestedFor(urlPathEqualTo("/v1/secret/")).withoutHeader("X-Vault-Token"));
             verify(threads / 2 * iterations, getRequestedFor(urlPathEqualTo("/v1/secret/")).withHeader("X-Vault-Token", equalTo("token-1")));
+        }
+    }
+
+    /**
+     * Issuing and revoking certificates requires authorization, reading CA certificates does not.
+     */
+    @Test
+    void pkiAuthorizationTest(WireMockRuntimeInfo wireMock) throws Exception {
+        try (var connector = HTTPVaultConnector.builder(wireMock.getHttpBaseUrl()).withTimeout(TIMEOUT).build()) {
+            mockHttpResponse(200, "{\"data\":{\"certificate\":\"cert\"}}", "application/json");
+            var pki = connector.pki();
+            var req = PkiRequest.builder().build();
+
+            assertThrows(AuthorizationRequiredException.class, () -> pki.generateCertificateAndKey("role", req));
+            assertThrows(AuthorizationRequiredException.class, () -> pki.generateCertificateAndKey("issuer", "role", req));
+            assertThrows(AuthorizationRequiredException.class, () -> pki.revokeBySerial("01:02"));
+            assertThrows(AuthorizationRequiredException.class, () -> pki.revokeCertificate("cert"));
+            verify(0, anyRequestedFor(anyUrl()));
+
+            assertDoesNotThrow(pki::readCaCert, "Reading CA certificate requires authorization");
+            assertDoesNotThrow(() -> pki.readIssuerCert("default"), "Reading issuer certificate requires authorization");
+            verify(2, getRequestedFor(anyUrl()).withoutHeader("X-Vault-Token"));
         }
     }
 
