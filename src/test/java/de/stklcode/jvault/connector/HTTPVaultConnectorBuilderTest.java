@@ -22,6 +22,7 @@ import de.stklcode.jvault.connector.exception.TlsException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
@@ -92,7 +93,7 @@ class HTTPVaultConnectorBuilderTest {
             () -> HTTPVaultConnector.builder().withBaseURL("https://vault3.example.com:5678/bar/").build(),
             "Initialization from valid URL should not fail"
         );
-        assertEquals("https://vault3.example.com:5678/bar/", getRequestHelperPrivate(connector, "baseURL"), "URL not set correctly");
+        assertEquals("https://vault3.example.com:5678/bar/v1/", getRequestHelperPrivate(connector, "baseURL"), "URL not set correctly");
 
         // Port numbers.
         assertThrows(IllegalArgumentException.class, () -> HTTPVaultConnector.builder().withPort(65536), "Too large port number should throw an exception");
@@ -101,6 +102,33 @@ class HTTPVaultConnectorBuilderTest {
         assertNull(builder.getPort(), "Port number -1 should be omitted");
         builder = assertDoesNotThrow(() -> HTTPVaultConnector.builder().withPort(null), "Port number NULL should not throw an exception");
         assertNull(builder.getPort(), "Port number NULL should be passed through");
+    }
+
+    /**
+     * A path in the base URL is a base path, the API version is appended unless already present.
+     */
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(delimiter = '|', textBlock = """
+        https://vault.example.com:8200              | https://vault.example.com:8200/v1/
+        https://vault.example.com:8200/             | https://vault.example.com:8200/v1/
+        https://vault.example.com:8200//            | https://vault.example.com:8200/v1/
+        https://vault.example.com:8200/v1           | https://vault.example.com:8200/v1/
+        https://vault.example.com:8200/v1/          | https://vault.example.com:8200/v1/
+        https://vault.example.com/vault             | https://vault.example.com/vault/v1/
+        https://vault.example.com/vault/            | https://vault.example.com/vault/v1/
+        https://vault.example.com/vault/v1/         | https://vault.example.com/vault/v1/
+        https://vault.example.com/v10               | https://vault.example.com/v10/v1/
+        https://vault.example.com/my%20vault        | https://vault.example.com/my%20vault/v1/
+        http://vault.example.com                    | http://vault.example.com/v1/
+        """)
+    void baseUrlTest(String baseUrl, String expected) throws Exception {
+        HTTPVaultConnector connector = HTTPVaultConnector.builder(baseUrl).build();
+        assertEquals(expected, getRequestHelperPrivate(connector, "baseURL"), "Unexpected base URL");
+
+        // Explicit prefix overrides the derived one.
+        connector = HTTPVaultConnector.builder(baseUrl).withPrefix("/custom/").build();
+        String origin = expected.substring(0, expected.indexOf('/', "https://".length()));
+        assertEquals(origin + "/custom/", getRequestHelperPrivate(connector, "baseURL"), "Explicit prefix not applied");
     }
 
     /**
@@ -135,7 +163,7 @@ class HTTPVaultConnectorBuilderTest {
                 () -> HTTPVaultConnector.builder().fromEnv(),
                 "Factory creation from minimal environment failed"
             );
-            assertEquals(VAULT_ADDR_3, getRequestHelperPrivate(builder.build(), "baseURL"), "URL with custom path not set correctly");
+            assertEquals(VAULT_ADDR_3 + "v1/", getRequestHelperPrivate(builder.build(), "baseURL"), "URL with custom path not set correctly");
             return null;
         });
 

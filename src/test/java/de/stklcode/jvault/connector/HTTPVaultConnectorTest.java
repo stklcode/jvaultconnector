@@ -352,7 +352,7 @@ class HTTPVaultConnectorTest {
      */
     @Test
     void constructorTest() throws IOException, CertificateException, URISyntaxException {
-        final String url = "https://vault.example.net/test/";
+        final String url = "https://vault.example.net/test/v1/";
         final String hostname = "vault.example.com";
         final Integer port = 1337;
         final String prefix = "/custom/prefix/";
@@ -366,7 +366,7 @@ class HTTPVaultConnectorTest {
             trustedCaCert = (X509Certificate) CertificateFactory.getInstance("X.509").generateCertificate(is);
         }
 
-        // Most basic constructor expects complete URL.
+        // Most basic constructor with complete API URL (path ending with /v1 is used as is).
         HTTPVaultConnector connector = HTTPVaultConnector.builder(url).build();
         assertEquals(url, getRequestHelperPrivate(connector, "baseURL"), "Unexpected base URL");
 

@@ -58,8 +58,8 @@ VaultConnector vault = HTTPVaultConnector.builder()
  .withTLS()
  .build();
 
-// Instantiate with custom SSL context
-VaultConnector vault = HTTPVaultConnector.builder("https://example.com:8200/v1/")
+// Instantiate from base URL with custom SSL context ("/v1/" is appended automatically)
+VaultConnector vault = HTTPVaultConnector.builder("https://example.com:8200")
  .withTrustedCA(Paths.get("/path/to/CA.pem"))
  .build();
 

@@ -12,6 +12,10 @@
 * KV v2 mount point is passed once to `kv2(mount)` instead of each method call
 
   Replace `kv2().readData("secret", "my/key")` by `kv2("secret").readData("my/key")`.
+* A path in the base URL is treated as base path and `/v1/` is appended, as the Vault CLI does for `VAULT_ADDR` (#165)
+
+  `https://example.com/vault` now results in `https://example.com/vault/v1/`. URLs ending with `/v1` are used as before.
+  Use `withPrefix()` to set an arbitrary API prefix.
 
 ### Improvements
 * Split client interface to group feature sets together (#113)
@@ -38,6 +42,7 @@
 * Do not retry permanent 501 errors, reject negative number of retries (#161)
 * Fix encoding of user-provided path segments with spaces (#160)
 * Throw `InvalidResponseException` instead of `NullPointerException` if a login response lacks authentication data (#162)
+* Do not drop the API version `/v1/` if the base URL ends with a slash, e.g. `https://example.com:8200/` (#165)
 
 ### Removal
 * Remove deprecated `read...Credentials()` methods (#112)

@@ -85,7 +85,9 @@ public final class HTTPVaultConnectorBuilder {
     }
 
     /**
-     * Set base URL, e.g. "protocol://host:port/prefix".
+     * Set base URL, e.g. "protocol://host:port".
+     * <p>
+     * See {@link #withBaseURL(URI)} for the handling of a path in the URL.
      *
      * @param baseURL Base URL
      * @return self
@@ -97,21 +99,42 @@ public final class HTTPVaultConnectorBuilder {
     }
 
     /**
-     * Set base URL, e.g. "protocol://host:port/prefix".
+     * Set base URL, e.g. "protocol://host:port".
+     * <p>
+     * Like the Vault CLI does for {@code VAULT_ADDR}, a path in the URL is treated as base path (e.g. of a reverse
+     * proxy) and the API version {@code /v1/} is appended, i.e. {@code https://example.com/vault} results in the
+     * prefix {@code /vault/v1/}. For compatibility, a path that already ends with {@code /v1} is used as is.
+     * Use {@link #withPrefix(String)} afterward to set an arbitrary prefix.
      *
      * @param baseURL Base URL
      * @return self
      * @since 1.0
      */
     public HTTPVaultConnectorBuilder withBaseURL(final URI baseURL) {
-        String path = baseURL.getPath();
-        if (path == null || path.isBlank()) {
-            path = DEFAULT_PREFIX;
-        }
         return withTLS(!("http".equalsIgnoreCase(baseURL.getScheme())))
             .withHost(baseURL.getHost())
             .withPort(baseURL.getPort())
-            .withPrefix(path);
+            .withPrefix(apiPrefix(baseURL.getRawPath()));
+    }
+
+    /**
+     * Derive the API prefix from the path of a base URL.
+     *
+     * @param path URL path, may be {@code null} or empty
+     * @return API prefix with leading and trailing slash, e.g. {@code /v1/} or {@code /vault/v1/}
+     */
+    private static String apiPrefix(final String path) {
+        String base = path == null ? "" : path;
+        int end = base.length();
+        while (end > 0 && base.charAt(end - 1) == '/') {
+            end--;
+        }
+        base = base.substring(0, end);
+
+        if (base.endsWith("/v1")) {
+            return base + "/";
+        }
+        return base + DEFAULT_PREFIX;
     }
 
     /**
@@ -236,6 +259,8 @@ public final class HTTPVaultConnectorBuilder {
 
     /**
      * Set API prefix. Default is "/v1/" and changes should not be necessary for current state of development.
+     * <p>
+     * The prefix is used as is, i.e. it must contain the API version.
      *
      * @param prefix Vault API prefix (default: "/v1/")
      * @return self
