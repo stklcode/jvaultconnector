@@ -444,6 +444,21 @@ class HTTPVaultConnectorTest {
     }
 
     /**
+     * A login without (positive) lease duration yields a token that does not expire.
+     */
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"\"lease_duration\": 0, ", "", "\"lease_duration\": null, ", "\"lease_duration\": 3600, "})
+    void leaseDurationTest(String lease, WireMockRuntimeInfo wireMock) throws Exception {
+        try (var connector = HTTPVaultConnector.builder(wireMock.getHttpBaseUrl()).withTimeout(TIMEOUT).build()) {
+            mockHttpResponse(200, "{\"auth\": {" + lease + "\"client_token\": \"test-token\"}}", "application/json");
+
+            assertDoesNotThrow(() -> connector.authUserPass("user", "pass"), "Login failed");
+            Thread.sleep(20);   // Ensure the clock has moved on, so an expiry of "now" would be detected.
+            assertTrue(connector.isAuthorized(), "Connector not authorized after login");
+        }
+    }
+
+    /**
      * Test constructors of the {@link HTTPVaultConnector} class.
      */
     @Test

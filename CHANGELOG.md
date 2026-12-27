@@ -44,6 +44,7 @@
 * Throw `InvalidResponseException` instead of `NullPointerException` if a login response lacks authentication data (#162)
 * Do not drop the API version `/v1/` if the base URL ends with a slash, e.g. `https://example.com:8200/` (#165)
 * Make authorization state thread-safe, a failed `authToken()` keeps the previous token (#166)
+* Treat a missing or zero lease duration of a login as non-expiring token instead of failing (#167)
 
 ### Removal
 * Remove deprecated `read...Credentials()` methods (#112)

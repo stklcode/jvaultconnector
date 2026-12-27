@@ -165,7 +165,12 @@ public class HTTPVaultConnector implements VaultConnector {
         if (auth.auth() == null || auth.auth().clientToken() == null) {
             throw new InvalidResponseException("Response does not contain authentication data");
         }
-        session = new Session(auth.auth().clientToken(), System.currentTimeMillis() + auth.auth().leaseDuration() * 1000L);
+        Integer leaseDuration = auth.auth().leaseDuration();
+        long expiry = 0;    // Token does not expire.
+        if (leaseDuration != null && leaseDuration > 0) {
+            expiry = System.currentTimeMillis() + leaseDuration * 1000L;
+        }
+        session = new Session(auth.auth().clientToken(), expiry);
 
         return auth;
     }
